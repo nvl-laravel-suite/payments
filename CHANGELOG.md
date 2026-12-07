@@ -5,6 +5,21 @@ All notable changes to `nvl/payments` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Reconciliation (the scheduled `nvl:payments:reconcile`, `EmbeddedPayments::settle()` and a `start()` after the window) no longer cancels an embedded manual-capture authorization once its checkout window has passed. Only unpaid intents (`requires_payment_method`, `requires_confirmation`, `requires_action`) are canceled on expiry; previously a valid authorization was voided and the host's later `capture()` failed.
+- The base Payments migration now resolves its connection like the later migrations and every model (`nvl-payments.connection`, falling back to `nvl-core.connection`). With only `nvl-core.connection` set, the base tables were created on the default connection and the later migrations failed. See UPGRADING.
+- An uncertain hosted Checkout creation (timeout, connection or server failure, rate limit, concurrent request) no longer blocks the order permanently. While the checkout window is open, the next `start()` with the same order snapshot and return URLs repeats the original Stripe request with its stored idempotency key and expiry, so Stripe returns the original Session if one was created. Only a parameter refusal (HTTP 400) of that repeat releases the reservation; credential, permission, local and idempotency refusals keep it.
+- `checkout.expires_in_minutes = 30` no longer makes every hosted Checkout fail as `ProviderRefused`. The shortest window now ends 31 minutes after reservation, so it still meets Stripe's 30 minute minimum when the Session is created; longer windows are unchanged.
+- `PaymentCheckout::attach()` expires the order's open hosted Session with Stripe confirmation before recording a payment taken elsewhere, and refuses while another attempt holds or may still collect the order's money, an embedded checkout reserves the order or a Checkout creation is unresolved. It also serializes with a concurrent checkout start. Previously a phone payment could be attached while the shopper could still pay the open Checkout, producing two captured attempts.
+- The reconciliation sweep and the native owner worklist skip attempts Stripe can no longer change (canceled, expired, and failed without any Stripe identity) unless one of their journal operations is unresolved, so terminal history no longer spends Stripe calls or the `max_attempts` budget. `--payment` still reconciles any attempt.
+
+### Changed
+
+- A rate-limited hosted Checkout creation (HTTP 429 reported as `ProviderUnavailable`, or a raw `RateLimitException` from a custom SDK binding) stays reserved and is repeated with the same idempotency key instead of releasing the order. The Stripe adapter already reported rate limits as retryable; the README listed them among released refusals.
+- `FakePaymentGateway` reports a scripted Stripe SDK exception (`Stripe\Exception\ApiErrorException`) as `ProviderUnavailable` or `ProviderRefused`, exactly as the Stripe adapter does. Other scripted exceptions are still thrown unchanged; host tests that expected the raw SDK exception must expect the Payments exception.
+- The Stripe adapter reports an idempotency parameter mismatch (`IdempotencyException`) as `ProviderRefused` with `stripeCode` `idempotency_error` instead of `null`.
+
 ## [7.7.0] - 2026-11-17
 
 ### Fixed

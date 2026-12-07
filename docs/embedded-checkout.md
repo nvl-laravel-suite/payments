@@ -70,7 +70,8 @@ sequenceDiagram
 `close($attemptUuid, $actor)` reports true only after confirmed cancellation and
 reservation release. A paid response settles the payment and returns false.
 A processing response leaves the order reserved. Reconciliation tries to cancel
-expired unpaid intents and uses the same remote cancellation key as close. A
+expired unpaid intents and uses the same remote cancellation key as close. An
+authorization (`requires_capture`) is never canceled on expiry; capture or cancel it. A
 shopper with an open browser may still confirm until Stripe cancels the intent.
 Schedule `nvl:payments:reconcile` frequently enough for the checkout window.
 

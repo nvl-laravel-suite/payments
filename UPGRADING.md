@@ -1,5 +1,11 @@
 # Upgrading NVL Payments
 
+## Unreleased · Payments connection fallback, Checkout retries and attachment guards
+
+The base migration (`2026_09_28_000001_nvl_payments_create_payments_tables`) now uses `nvl-payments.connection`, falling back to `nvl-core.connection`, like the later Payments migrations and models. Hosts that set `nvl-payments.connection`, or neither option, need no action. A host that set only `nvl-core.connection` and already ran the base migration holds `nvl_payments_attempts`, `nvl_payments_operations`, `nvl_payments_refunds` and `nvl_payments_webhook_events` on the default connection, while the models and later migrations use the Core connection. Before running `php artisan migrate`, check where each `nvl_payments_*` table exists, keep them all on one connection (move the four base tables during a write freeze if needed) and set `nvl-payments.connection` to that connection explicitly. Hosts that published the base migration should change their copy's `getConnection()` to return `Nvl\Support\Config\PackageStorage::connection('payments')`.
+
+`FakePaymentGateway` now reports scripted Stripe SDK exceptions as `ProviderUnavailable` or `ProviderRefused`, as the production adapter does. Update host tests that script a `Stripe\Exception\*` and expect that class. A hosted Checkout creation that timed out or was rate limited is now repeated by the next `start()` with the same order snapshot and return URLs inside the checkout window, instead of requiring reconciliation.
+
 ## Unreleased · UTC payment expiry and validated order identities
 
 `nvl_payments_attempts.expires_at` is now stored as a UTC instant at second precision and read back as a UTC `Carbon` instance. Earlier releases stored the application-timezone wall clock. Hosts whose `app.timezone` has always been `UTC` need no data change. Any other host must convert existing rows once, during a write freeze (stop queue workers, webhooks and scheduled reconciliation) and before serving the new release, using the timezone the rows were written under. On PostgreSQL:

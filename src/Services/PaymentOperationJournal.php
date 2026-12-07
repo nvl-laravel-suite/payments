@@ -30,7 +30,7 @@ final class PaymentOperationJournal
             throw new InvalidArgumentException('Operation identity and inputs must be valid.');
         }
 
-        $canonical = hash('sha256', json_encode([$kind, $subjectKey, $actorId, $fingerprint, $amountMinor], JSON_THROW_ON_ERROR));
+        $canonical = $this->canonical($kind, $subjectKey, $actorId, $fingerprint, $amountMinor);
         $operation = PaymentOperation::query()->createOrFirst(['id' => $operationId], [
             'order_reference' => $subjectKey,
             'type' => $kind,
@@ -45,6 +45,12 @@ final class PaymentOperationJournal
         }
 
         return $operation;
+    }
+
+    /** Whether an existing operation was reserved with exactly these inputs, whichever actor reserved it. */
+    public function matches(PaymentOperation $operation, string $fingerprint, ?int $amountMinor): bool
+    {
+        return hash_equals($operation->input_fingerprint, $this->canonical($operation->type, $operation->order_reference, $operation->actor_reference ?? '', $fingerprint, $amountMinor));
     }
 
     /** Persist a confirmed remote result without allowing conflicting completion. */
@@ -78,5 +84,11 @@ final class PaymentOperationJournal
         PaymentOperation::query()->whereKey($operation->id)->where('status', 'reserved')->update(['status' => 'unknown']);
 
         return $operation->refresh();
+    }
+
+    /** Bind every immutable operation input into one stored fingerprint. */
+    private function canonical(string $kind, string $subjectKey, string $actorId, string $fingerprint, ?int $amountMinor): string
+    {
+        return hash('sha256', json_encode([$kind, $subjectKey, $actorId, $fingerprint, $amountMinor], JSON_THROW_ON_ERROR));
     }
 }

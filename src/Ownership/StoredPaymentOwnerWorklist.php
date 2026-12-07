@@ -6,6 +6,7 @@ namespace Nvl\Payments\Ownership;
 
 use Nvl\Payments\Contracts\PaymentOwnerWorklist;
 use Nvl\Payments\Services\PaymentsModelRegistry;
+use Nvl\Payments\Services\ReconcilableAttempts;
 use Nvl\Support\Ownership\Enums\OwnershipContextMode;
 use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
 use Nvl\Support\Ownership\Services\OwnershipContextResolver;
@@ -34,6 +35,8 @@ final readonly class StoredPaymentOwnerWorklist implements PaymentOwnerWorklist
         $query = $model->getConnection()->table($model->getTable())->useWritePdo()->select(['id', 'owner_scope_key', 'owner_reference']);
         if ($attemptId !== null) {
             $query->where('id', $attemptId);
+        } else {
+            ReconcilableAttempts::constrain($query, $model->getTable());
         }
         if ($snapshot->mode === OwnershipContextMode::Owner) {
             $query->where('owner_scope_key', $this->context->current()->requireOwner()->scopeKey());

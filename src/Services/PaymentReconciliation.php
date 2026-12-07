@@ -31,6 +31,12 @@ use Nvl\Support\Events\DomainEventDispatcher;
  */
 class PaymentReconciliation
 {
+    /**
+     * PaymentIntent statuses that hold no money. Only these are canceled once an embedded window expires;
+     * an authorization (`requires_capture`) stays for the host to capture or cancel.
+     */
+    private const array UNPAID_INTENT_STATUSES = ['requires_payment_method', 'requires_confirmation', 'requires_action'];
+
     /** Inject Stripe reads, validation, durable state, and projection boundaries. */
     public function __construct(private readonly PaymentGateway $gateway, private readonly PaymentStateSyncer $syncer, private readonly PaymentOperationJournal $journal, private readonly RefundBalance $balance, private readonly PaymentsIntegrityGuard $integrity, private readonly PaymentRefundWriter $refundWriter, private readonly PaymentOrderProvider $orders, private readonly PaymentManagementAccess $access, private readonly PaymentOrderOwnership $scope, private readonly ?DomainEventDispatcher $domainEvents = null, private readonly ?PaymentLedgerOutbox $outbox = null) {}
 
@@ -116,11 +122,11 @@ class PaymentReconciliation
             $this->assertCheckout($attempt, $checkout, $sessionId);
         }
         $reference = $checkout['paymentIntentId'] ?? $attempt->stripe_payment_intent_id ?? $attempt->stripe_charge_id;
-        $payment = match (true) {
-            $reference === null => null,
-            $attempt->origin === 'embedded' && $attempt->expires_at?->isPast() && $attempt->captured_amount_minor === 0 => $this->gateway->cancel($reference, 'payments:close:'.$attempt->id),
-            default => $this->gateway->payment($reference),
-        };
+        $payment = $reference === null ? null : $this->gateway->payment($reference);
+        if ($reference !== null && $payment !== null && $attempt->origin === 'embedded' && $attempt->expires_at?->isPast()
+            && in_array($payment['status'], self::UNPAID_INTENT_STATUSES, true)) {
+            $payment = $this->gateway->cancel($reference, 'payments:close:'.$attempt->id);
+        }
         if ($payment !== null) {
             if ($reference !== $payment['paymentIntentId'] && $reference !== $payment['chargeId']) {
                 throw PaymentsException::because(PaymentsResponseCode::ProviderIdentityMismatch, 'Stripe returned a different payment.');

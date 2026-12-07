@@ -19,6 +19,7 @@ use Stripe\BalanceTransaction;
 use Stripe\Charge;
 use Stripe\Exception\ApiConnectionException;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\IdempotencyException;
 use Stripe\PaymentIntent;
 use Stripe\Refund;
 use Stripe\StripeClient;
@@ -314,17 +315,29 @@ final class StripePaymentGateway implements PaymentCustomerGateway, PaymentInten
         try {
             return $send();
         } catch (ApiErrorException $failure) {
-            $status = $failure->getHttpStatus();
-            $code = $failure->getStripeCode();
-            $retryable = $failure instanceof ApiConnectionException || $status === null || $status === 429 || $status >= 500;
+            $mapped = self::providerFailure($failure);
             if (app()->bound('log')) {
-                Log::warning($retryable ? 'payments.provider_unavailable' : 'payments.provider_refused', [
-                    'operation' => $operation, 'stripe_code' => $code, 'http_status' => $status,
+                Log::warning($mapped instanceof ProviderUnavailable ? 'payments.provider_unavailable' : 'payments.provider_refused', [
+                    'operation' => $operation, 'stripe_code' => $mapped->stripeCode, 'http_status' => $mapped->httpStatus,
                 ]);
             }
 
-            throw $retryable ? new ProviderUnavailable($code, $status) : new ProviderRefused($code, $status);
+            throw $mapped;
         }
+    }
+
+    /**
+     * Report connection, rate-limit and server failures as retryable with the same operation identity and every
+     * other Stripe response as a refusal. A parameter mismatch on a reused idempotency key keeps a distinct code.
+     */
+    public static function providerFailure(ApiErrorException $failure): ProviderRefused|ProviderUnavailable
+    {
+        $status = $failure->getHttpStatus();
+        $code = $failure instanceof IdempotencyException ? 'idempotency_error' : $failure->getStripeCode();
+
+        return $failure instanceof ApiConnectionException || $status === null || $status === 429 || $status >= 500
+            ? new ProviderUnavailable($code, $status)
+            : new ProviderRefused($code, $status);
     }
 
     /**

@@ -12,8 +12,10 @@ use Nvl\Payments\Contracts\PaymentIntentGateway;
 use Nvl\Payments\Contracts\PaymentRefundLookup;
 use Nvl\Payments\Exceptions\ProviderRefused;
 use Nvl\Payments\Services\PaymentWebhooks;
+use Nvl\Payments\Services\StripePaymentGateway;
 use Nvl\Payments\ValueObjects\OrderPaymentSnapshot;
 use Nvl\Support\Testing\FakeCalls;
+use Stripe\Exception\ApiErrorException;
 use TypeError;
 
 /**
@@ -29,7 +31,9 @@ use TypeError;
  */
 class FakePaymentGateway implements PaymentCustomerGateway, PaymentIntentGateway, PaymentRefundLookup
 {
-    use FakeCalls;
+    use FakeCalls {
+        invoke as private consumeScript;
+    }
 
     /**
      * Install a fresh gateway instance in the supplied container.
@@ -228,6 +232,22 @@ class FakePaymentGateway implements PaymentCustomerGateway, PaymentIntentGateway
         $timestamp ??= time();
         $signature = $secret === null ? '' : 't='.$timestamp.',v1='.hash_hmac('sha256', $timestamp.'.'.$payload, $secret);
         $webhooks->process($payload, $signature);
+    }
+
+    /**
+     * Consume the next script; a scripted Stripe SDK failure surfaces exactly as the Stripe adapter reports it.
+     *
+     * @param  array<string, mixed>  $arguments
+     *
+     * @internal
+     */
+    protected function invoke(string $method, array $arguments): mixed
+    {
+        try {
+            return $this->consumeScript($method, $arguments);
+        } catch (ApiErrorException $failure) {
+            throw StripePaymentGateway::providerFailure($failure);
+        }
     }
 
     /** @return StripeIntentState */

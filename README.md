@@ -18,7 +18,7 @@ The host owns orders, prices, permissions, fulfillment and HTTP. Payments owns h
 
 Publish `nvl-payments-config` and choose one migration source. Vendor migrations require `nvl-payments.migrations.enabled=true`; published migrations require that option to remain false. Keep `nvl-payments.enabled=false` until schema, Stripe configuration and host adapters are ready.
 
-Configure the Stripe secret, account ID, live/test mode, Payments-specific webhook secret, allowed currencies and HTTPS checkout return hosts. Tables use the canonical `nvl_payments_*` defaults and `nvl-payments.connection` selects the configured connection.
+Configure the Stripe secret, account ID, live/test mode, Payments-specific webhook secret, allowed currencies and HTTPS checkout return hosts. Tables use the canonical `nvl_payments_*` defaults and `nvl-payments.connection` selects the configured connection, falling back to `nvl-core.connection`; every Payments migration and model uses the same connection.
 
 ## Required bindings
 
@@ -88,13 +88,15 @@ The service verifies the signing secret, freshness, envelope, account and mode b
 
 ## Recovery and ownership
 
-Remote calls are bracketed by local transactions and persisted operation IDs. Checkout, authorization and refund operations must start outside an existing transaction. Preserve unknown operations and reserved funds through provider timeouts; reconcile them using exact stored provider metadata before initiating another mutation. A Checkout request Stripe refuses outright (invalid request, rejected or restricted credential, rate limit) created no Session: the attempt is recorded as `failed`, its reservation is released and the next `start` creates a new Session. Timeouts, server errors and idempotency conflicts stay reserved.
+Remote calls are bracketed by local transactions and persisted operation IDs. Checkout, authorization and refund operations must start outside an existing transaction. Preserve unknown operations and reserved funds through provider timeouts; reconcile them using exact stored provider metadata before initiating another mutation. A Checkout request Stripe refuses outright (invalid request, rejected or restricted credential) created no Session: the attempt is recorded as `failed`, its reservation is released and the next `start` creates a new Session. Timeouts, rate limits, server errors and idempotency conflicts stay reserved. While the checkout window is open, the next `start` with the same order snapshot and return URLs repeats the original Session request with its stored idempotency key, so Stripe returns the Session if the first request created one; only a parameter refusal of that repeat releases the reservation. After the window, `recover` a Session found in Stripe.
+
+`attach` records a payment taken elsewhere only while no other attempt holds or may still collect the order's money; it does not require the order to be payable. It first expires the order's open hosted Session and waits for Stripe to confirm it unpaid. An embedded checkout must be closed, and an unresolved Checkout reconciled, before attaching.
 
 Manual card capture is final, including partial capture. Stripe reports a released hold (a canceled or expired authorization, or the uncaptured remainder of a partial capture) on the charge as refunded; gateway payment facts exclude it, so `refundedAmountMinor` counts captured money only. Pending/unknown refunds reserve balance. Reconciliation correlates lost refund responses by operation metadata and complete payment identity, never by equal amounts. `payment_exception` keeps financial facts visible until separately authorized acceptance, preserving the original order revision. Domain notifications follow the source connection's outer commit and disappear on rollback.
 
 Unowned hosts use ordinary unscoped declarations. Install native Ownership separately for isolated configured models and reviewed adoption. The trusted order owner and actor must match current admitted ownership. Disabling Ownership does not undo adopted storage protection. The retired Tenancy bridge is unavailable.
 
-Run `nvl:payments:doctor --strict`, schedule `nvl:payments:reconcile`, and exercise actual Stripe test-mode checkout, capture, refund, replay and recovery before live use. With native Ownership, an owner refused system admission (for example a suspended owner) is reported and counted as failed; the sweep continues with the remaining owners and exits non-zero.
+Run `nvl:payments:doctor --strict`, schedule `nvl:payments:reconcile`, and exercise actual Stripe test-mode checkout, capture, refund, replay and recovery before live use. The sweep skips attempts Stripe can no longer change (canceled, expired, and failed without a Stripe identity) unless one of their journal operations is unresolved; `--payment` reconciles any attempt. With native Ownership, an owner refused system admission (for example a suspended owner) is reported and counted as failed; the sweep continues with the remaining owners and exits non-zero.
 
 Doctor checks the configured writer's required amount columns, positive payment/refund amounts, captured/refunded counter bounds, and live local refund reservations against the original payment total. Failed and canceled refunds release that reservation. These read-only checks return booleans, including on unavailable or incomplete sources; they neither enforce database constraints nor prove agreement with current Stripe state. Investigate failures through authorized private host tooling and reconciliation before allowing further financial effects.
 
@@ -102,7 +104,7 @@ Payments migration rollbacks refuse unless `nvl-payments.migrations.allow_destru
 
 ## Testing your app
 
-`Nvl\Payments\Testing\FakePaymentGateway::fake($container)` installs a fresh gateway before constructing services. Script each method with `willReturn` or `willThrow`; return documented fact arrays and lists of refund fact arrays, and use `null` for checkout expiration. Scripts are per-instance FIFO; closures remain inert, exhausted scripts fail and calls retain exact named arguments.
+`Nvl\Payments\Testing\FakePaymentGateway::fake($container)` installs a fresh gateway before constructing services. Script each method with `willReturn` or `willThrow`; return documented fact arrays and lists of refund fact arrays, and use `null` for checkout expiration. Scripts are per-instance FIFO; closures remain inert, exhausted scripts fail and calls retain exact named arguments. A scripted Stripe SDK exception surfaces as `ProviderUnavailable` or `ProviderRefused`, exactly as the Stripe adapter reports it; other scripted exceptions are thrown unchanged.
 
 Gateway fakes avoid provider requests; actual service calls still exercise payment persistence, ownership and journals. Consumer Actions and HTTP fixtures belong in the host. The optional Stripe receiver supplies an HTTP endpoint for signed webhook intake. Hosts own checkout and management endpoints.
 

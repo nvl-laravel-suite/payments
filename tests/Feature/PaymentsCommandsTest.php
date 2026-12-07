@@ -106,6 +106,38 @@ it('advances bounded sweeps past permanently unresolved attempts', function (): 
     }
 });
 
+it('sweeps only attempts Stripe can still change or whose journal is unresolved', function (): void {
+    config(['nvl-payments.stripe.account_id' => 'acct_test']);
+    $captured = createRefundAttempt();
+    $attempt = fn (array $attributes): PaymentAttempt => PaymentAttempt::create($attributes + ['order_reference' => 'order-1', 'order_revision' => 'v1', 'amount_minor' => 1200, 'currency' => 'EUR', 'capture_method' => 'manual']);
+    $settled = [
+        $attempt(['origin' => 'embedded', 'state' => 'canceled', 'stripe_payment_intent_id' => 'pi_canceled']),
+        $attempt(['origin' => 'checkout', 'state' => 'expired', 'stripe_checkout_session_id' => 'cs_expired']),
+        $attempt(['origin' => 'checkout', 'state' => 'failed']),
+    ];
+    $unresolved = $attempt(['origin' => 'attached', 'state' => 'canceled', 'stripe_payment_intent_id' => 'pi_unresolved']);
+    $cancel = reconciliationOperation($unresolved, 'cancel_authorization');
+    $gateway = Mockery::mock(PaymentGateway::class);
+    $gateway->shouldReceive('payment')->once()->with('pi_refund')->andReturn(refundPaymentState());
+    $gateway->shouldReceive('refunds')->once()->with('pi_refund')->andReturn([]);
+    $gateway->shouldReceive('payment')->once()->with('pi_unresolved')->andReturn(array_replace(refundPaymentState(captured: 0), [
+        'paymentIntentId' => 'pi_unresolved', 'chargeId' => null, 'status' => 'canceled', 'captureMethod' => 'manual', 'amountCapturableMinor' => 0,
+    ]));
+    app()->instance(PaymentGateway::class, $gateway);
+
+    expect(Artisan::call('nvl:payments:reconcile'))->toBe(0)->and(Artisan::output())->toContain('2 reconciled; 0 failed.');
+    expect($captured->refresh()->last_reconcile_attempt_at)->not->toBeNull()
+        ->and($cancel->refresh()->status)->toBe('completed');
+    foreach ($settled as $skipped) {
+        expect($skipped->refresh()->last_reconcile_attempt_at)->toBeNull();
+    }
+
+    $gateway->shouldReceive('payment')->once()->with('pi_canceled')->andReturn(array_replace(refundPaymentState(captured: 0), [
+        'paymentIntentId' => 'pi_canceled', 'chargeId' => null, 'status' => 'canceled', 'captureMethod' => 'manual', 'amountCapturableMinor' => 0,
+    ]));
+    expect(Artisan::call('nvl:payments:reconcile', ['--payment' => $settled[0]->id]))->toBe(0);
+});
+
 describe('local ledger readiness', function (): void {
     beforeEach(function (): void {
         setupRefundHost();

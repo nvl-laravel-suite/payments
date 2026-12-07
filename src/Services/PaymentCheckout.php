@@ -24,6 +24,7 @@ use Nvl\Payments\ValueObjects\OrderPaymentSnapshot;
 use Stripe\Exception\AuthenticationException;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Exception\PermissionException;
+use Stripe\Exception\RateLimitException;
 use Throwable;
 
 /**
@@ -38,6 +39,15 @@ use Throwable;
  */
 class PaymentCheckout
 {
+    /**
+     * Stripe requires a Session to expire at least 30 minutes after it creates it, by its own clock and after the
+     * reservation commit and account check, so the shortest configurable window keeps one extra minute.
+     */
+    private const int MINIMUM_EXPIRY_SECONDS = 31 * 60;
+
+    /** Attempt states that may hold or still collect the order's money and therefore block another payment. */
+    private const array PAYING_STATES = ['processing', 'authorized', 'captured', 'partially_refunded', 'refunded', 'payment_exception'];
+
     /** Inject host authorization, trusted facts, and the durable Stripe boundary. */
     public function __construct(
         private readonly PaymentOrderProvider $orders,
@@ -82,16 +92,16 @@ class PaymentCheckout
                     'amount_minor' => $order->amountMinor, 'currency' => strtoupper($order->currency),
                     'origin' => 'checkout', 'state' => 'reserved',
                     'capture_method' => config('nvl-payments.checkout.capture_method', 'automatic'),
-                    'expires_at' => CarbonImmutable::now('UTC')->startOfSecond()->addMinutes(config()->integer('nvl-payments.checkout.expires_in_minutes')),
+                    'expires_at' => CarbonImmutable::now('UTC')->startOfSecond()->addSeconds(max(config()->integer('nvl-payments.checkout.expires_in_minutes') * 60, self::MINIMUM_EXPIRY_SECONDS)),
                 ]);
                 if ($attempt->origin !== 'checkout') {
                     throw PaymentsException::because(PaymentsResponseCode::CheckoutConflict, 'An embedded payment already reserves the order.');
                 }
-                if (PaymentsModelRegistry::attemptQuery()->where('order_reference', $order->reference)->whereKeyNot($attempt->id)->whereIn('state', ['processing', 'authorized', 'captured', 'partially_refunded', 'refunded', 'payment_exception'])->exists()) {
+                if (PaymentsModelRegistry::attemptQuery()->where('order_reference', $order->reference)->whereKeyNot($attempt->id)->whereIn('state', self::PAYING_STATES)->exists()) {
                     throw PaymentsException::because(PaymentsResponseCode::CheckoutConflict, 'An existing payment blocks another checkout.');
                 }
                 if ($attempt->wasRecentlyCreated) {
-                    $operation = $this->journal->reserve('checkout', $order->reference, $attempt->id, $actorId, hash('sha256', json_encode([$order, $successUrl, $cancelUrl, $attempt->capture_method, $attempt->expires_at?->getTimestamp()], JSON_THROW_ON_ERROR)), $order->amountMinor);
+                    $operation = $this->journal->reserve('checkout', $order->reference, $attempt->id, $actorId, $this->checkoutFingerprint($attempt, $order, $successUrl, $cancelUrl), $order->amountMinor);
                     $operation->update(['payment_attempt_id' => $attempt->id]);
                 }
 
@@ -100,6 +110,9 @@ class PaymentCheckout
 
             if ($attempt->wasRecentlyCreated) {
                 return $this->create($attempt, $order, $successUrl, $cancelUrl);
+            }
+            if ($this->canRepeatCreation($attempt, $order, $successUrl, $cancelUrl)) {
+                return $this->create($attempt, $order, $successUrl, $cancelUrl, repeated: true);
             }
             $existing = $this->reuseOrExpire($attempt, $order, $actorId);
             if ($existing !== null) {
@@ -165,6 +178,7 @@ class PaymentCheckout
             return PaymentsModelRegistry::attemptQuery()->findOrFail($operation->payment_attempt_id);
         }
         try {
+            $this->assertNoOtherPayment($order->reference);
             $payment = $this->gateway->resolveExisting($stripeReference);
             $this->assertIdentity($stripeReference, $payment);
             $attempt = PaymentsModelRegistry::newAttempt([
@@ -175,7 +189,8 @@ class PaymentCheckout
             ]);
             $this->syncer->assertMatches($attempt, $payment);
             $this->ownership->assertOwned($order, $payment);
-            $connection->transaction(function () use ($attempt, $operation, $payment): void {
+            $this->expireOpenCheckout($order, (string) $actorId);
+            $connection->transaction(function () use ($attempt, $operation, $payment, $order): void {
                 $current = PaymentOperation::query()->lockForUpdate()->findOrFail($operation->id);
                 if ($current->status !== 'reserved') {
                     throw PaymentsException::because(PaymentsResponseCode::OperationConflict, 'Attachment operation changed while resolving Stripe.');
@@ -191,20 +206,51 @@ class PaymentCheckout
                 if ($duplicate) {
                     throw PaymentsException::because(PaymentsResponseCode::OperationConflict, 'This canonical Stripe payment is already attached.');
                 }
+                $this->assertNoOtherPayment($order->reference);
+                if (PaymentsModelRegistry::attemptQuery()->where('order_reference', $order->reference)->whereNotNull('reservation_key')->exists()) {
+                    throw PaymentsException::because(PaymentsResponseCode::CheckoutConflict, 'Another checkout reserves the order; attach the payment after it is closed.');
+                }
+                // Holding the order reservation until commit makes a concurrent checkout wait and then see this payment.
+                $attempt->reservation_key = $this->scope->reservationKey($order->reference);
                 $attempt->save();
                 $current->update(['payment_attempt_id' => $attempt->id]);
                 $this->syncer->sync($payment);
+                PaymentsModelRegistry::attemptQuery()->whereKey($attempt->id)->update(['reservation_key' => null]);
                 $this->journal->complete($current, $payment['paymentIntentId'] ?? $payment['chargeId'] ?? throw new DomainException('Missing canonical payment identity.'));
             }, 5);
 
             return $attempt->refresh();
         } catch (UniqueConstraintViolationException $exception) {
             $this->journal->markUnknown($operation);
-            throw PaymentsException::because(PaymentsResponseCode::OperationConflict, 'This canonical Stripe payment was attached concurrently.', previous: $exception);
+            throw PaymentsException::because(PaymentsResponseCode::OperationConflict, 'This canonical Stripe payment or a checkout for the order was recorded concurrently.', previous: $exception);
         } catch (Throwable $exception) {
             $this->journal->markUnknown($operation);
             throw $exception;
         }
+    }
+
+    /** Refuse a second payment while another attempt may hold or still collect the order's money. */
+    private function assertNoOtherPayment(string $orderReference): void
+    {
+        if (PaymentsModelRegistry::attemptQuery()->where('order_reference', $orderReference)->whereIn('state', self::PAYING_STATES)->exists()) {
+            throw PaymentsException::because(PaymentsResponseCode::CheckoutConflict, 'An existing payment blocks attaching another payment.');
+        }
+    }
+
+    /**
+     * Expire the order's open hosted Session with remote confirmation before a payment taken elsewhere is attached,
+     * so the shopper cannot pay the order twice. An embedded or unresolved checkout must be closed by the host first.
+     */
+    private function expireOpenCheckout(OrderPaymentSnapshot $order, string $actorId): void
+    {
+        $active = PaymentsModelRegistry::attemptQuery()->where('order_reference', $order->reference)->whereNotNull('reservation_key')->first();
+        if ($active === null) {
+            return;
+        }
+        if ($active->origin !== 'checkout') {
+            throw PaymentsException::because(PaymentsResponseCode::CheckoutConflict, 'An embedded checkout reserves the order; close it before attaching a payment.');
+        }
+        $this->reuseOrExpire($active, $order, $actorId, reuse: false);
     }
 
     /**
@@ -250,12 +296,34 @@ class PaymentCheckout
         }
     }
 
+    /** Bind a Checkout operation to every input its Stripe request sends, so a repeat sends the identical request. */
+    private function checkoutFingerprint(PaymentAttempt $attempt, OrderPaymentSnapshot $order, string $successUrl, string $cancelUrl): string
+    {
+        return hash('sha256', json_encode([$order, $successUrl, $cancelUrl, $attempt->capture_method, $attempt->expires_at?->getTimestamp()], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * An uncertain Session creation may be repeated with its stored idempotency key and identical parameters while the
+     * checkout window is open, which lies inside Stripe's 24 hour key retention. Stripe replays the original response
+     * when the first request created a Session, so a repeat can never create a second one.
+     */
+    private function canRepeatCreation(PaymentAttempt $attempt, OrderPaymentSnapshot $order, string $successUrl, string $cancelUrl): bool
+    {
+        if ($attempt->state !== 'reserved' || $attempt->stripe_checkout_session_id !== null || $attempt->expires_at?->isFuture() !== true) {
+            return false;
+        }
+        $operation = PaymentOperation::query()->find($attempt->id);
+
+        return $operation !== null && $operation->type === 'checkout' && $operation->status === 'unknown'
+            && $this->journal->matches($operation, $this->checkoutFingerprint($attempt, $order, $successUrl, $cancelUrl), $order->amountMinor);
+    }
+
     /**
      * Create remotely only after the owning attempt and operation have committed.
      *
      * @return HostedCheckout
      */
-    private function create(PaymentAttempt $attempt, OrderPaymentSnapshot $order, string $successUrl, string $cancelUrl): array
+    private function create(PaymentAttempt $attempt, OrderPaymentSnapshot $order, string $successUrl, string $cancelUrl, bool $repeated = false): array
     {
         $operation = PaymentOperation::query()->findOrFail($attempt->id);
         try {
@@ -270,10 +338,10 @@ class PaymentCheckout
 
             return $checkout;
         } catch (Throwable $exception) {
-            if ($this->rejectedBeforeCreation($exception)) {
+            if ($this->rejectedBeforeCreation($exception, $repeated)) {
                 $attempt->getConnection()->transaction(function () use ($attempt, $operation): void {
                     PaymentsModelRegistry::attemptQuery()->whereKey($attempt->id)->where('state', 'reserved')->update(['state' => 'failed', 'reservation_key' => null]);
-                    PaymentOperation::query()->whereKey($operation->id)->where('status', 'reserved')->update(['status' => 'failed', 'resolved_at' => now()]);
+                    PaymentOperation::query()->whereKey($operation->id)->whereIn('status', ['reserved', 'unknown'])->update(['status' => 'failed', 'resolved_at' => now()]);
                 }, 5);
             } else {
                 $this->journal->markUnknown($operation);
@@ -282,23 +350,32 @@ class PaymentCheckout
         }
     }
 
-    /** A request Stripe refused outright created no Session; every other failure stays uncertain. */
-    private function rejectedBeforeCreation(Throwable $exception): bool
+    /**
+     * A first request Stripe refused outright created no Session; rate limits and every other failure stay uncertain.
+     * A repeated request meets Stripe's idempotency replay first, so only its parameter refusal (HTTP 400) proves that
+     * the original request created nothing; credential, permission and local refusals say nothing about it.
+     */
+    private function rejectedBeforeCreation(Throwable $exception, bool $repeated): bool
     {
         if ($exception instanceof ProviderRefused) {
-            return $exception->stripeCode !== 'idempotency_key_in_use';
+            [$code, $status] = [$exception->stripeCode, $exception->httpStatus];
+        } elseif (($exception instanceof InvalidRequestException && ! $exception instanceof RateLimitException)
+            || $exception instanceof AuthenticationException || $exception instanceof PermissionException) {
+            [$code, $status] = [$exception->getStripeCode(), $exception->getHttpStatus()];
+        } else {
+            return false;
         }
 
-        return ($exception instanceof InvalidRequestException || $exception instanceof AuthenticationException || $exception instanceof PermissionException)
-            && $exception->getStripeCode() !== 'idempotency_key_in_use';
+        return ! in_array($code, ['idempotency_key_in_use', 'idempotency_error'], true) && (! $repeated || $status === 400);
     }
 
     /**
      * Claim the open or failed attempt before querying or expiring its remote Session.
+     * Without reuse, an open unchanged Session is expired instead of returned.
      *
      * @return HostedCheckout|null
      */
-    private function reuseOrExpire(PaymentAttempt $attempt, OrderPaymentSnapshot $order, string $actorId): ?array
+    private function reuseOrExpire(PaymentAttempt $attempt, OrderPaymentSnapshot $order, string $actorId, bool $reuse = true): ?array
     {
         $recoveringFailure = $attempt->state === 'failed';
         if (! in_array($attempt->state, ['open', 'failed'], true) || $attempt->stripe_checkout_session_id === null || PaymentsModelRegistry::attemptQuery()->whereKey($attempt->id)->where('state', $attempt->state)->update(['state' => 'checking']) !== 1) {
@@ -314,7 +391,7 @@ class PaymentCheckout
                 $this->markPotentialPayment($attempt, $remote, $changed, ['checking']);
                 throw PaymentsException::because(PaymentsResponseCode::PaymentStateInvalid, 'The existing Session may have received payment.');
             }
-            if ($remote['status'] === 'open' && ! $changed && ! $recoveringFailure && $remote['expiresAt']->isFuture()) {
+            if ($reuse && $remote['status'] === 'open' && ! $changed && ! $recoveringFailure && $remote['expiresAt']->isFuture()) {
                 if (PaymentsModelRegistry::attemptQuery()->whereKey($attempt->id)->where('state', 'checking')->update(['state' => 'open']) !== 1) {
                     throw PaymentsException::because(PaymentsResponseCode::OperationConflict, 'Payment state changed while checking its Session.');
                 }

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Nvl\Payments\Contracts\PaymentLedgerProjector;
@@ -179,13 +180,33 @@ it('checks live key mode and blocks Stripe-bound operations inside the Payments 
     });
 });
 
-it('cancels an expired intent during settlement and releases only its confirmed reservation', function (): void {
+it('cancels an expired intent during settlement and releases only its confirmed reservation', function (string $unpaidStatus): void {
     $facts = embeddedStripeFacts($this->attemptId);
-    $this->gateway->willReturn('createIntent', $facts)->willReturn('cancel', array_replace($facts, ['status' => 'canceled']));
+    $this->gateway->willReturn('createIntent', $facts)
+        ->willReturn('payment', array_replace($facts, ['status' => $unpaidStatus]))
+        ->willReturn('cancel', array_replace($facts, ['status' => 'canceled']));
     $payments = app(EmbeddedPayments::class);
     $payments->start('order-1', $this->attemptId, $this->actor);
     PaymentAttempt::sole()->update(['expires_at' => now()->subMinute()]);
     expect($payments->settle($this->attemptId, $this->actor))->state->toBe('canceled')->reservation_key->toBeNull();
+    $this->gateway->assertCalled('cancel', fn ($call) => $call->arguments['idempotency_key'] === 'payments:close:'.$this->attemptId);
+})->with(['requires_payment_method', 'requires_confirmation', 'requires_action']);
+
+it('never voids a manual authorization when reconciliation runs after the embedded window', function (): void {
+    config(['nvl-payments.embedded.capture_method' => 'manual']);
+    $facts = embeddedStripeFacts($this->attemptId, ['captureMethod' => 'manual']);
+    $authorized = array_replace($facts, ['status' => 'requires_capture', 'chargeId' => 'ch_embedded', 'amountCapturableMinor' => 1200, 'paymentMethodType' => 'card']);
+    $this->gateway->willReturn('createIntent', $facts)->willReturn('payment', $authorized)->willReturn('payment', $authorized)->willReturn('payment', $authorized);
+    $payments = app(EmbeddedPayments::class);
+    $payments->start('order-1', $this->attemptId, $this->actor);
+    expect($payments->settle($this->attemptId, $this->actor))->state->toBe('authorized');
+    PaymentAttempt::sole()->update(['expires_at' => now()->subMinute()]);
+
+    expect($payments->settle($this->attemptId, $this->actor))->state->toBe('authorized')->reservation_key->not->toBeNull();
+    $this->withoutMockingConsoleOutput();
+    expect(Artisan::call('nvl:payments:reconcile'))->toBe(0);
+    expect(PaymentAttempt::sole())->state->toBe('authorized')->reservation_key->not->toBeNull();
+    $this->gateway->assertCalled('cancel', times: 0);
 });
 
 it('does not repeat an unknown creation after its safe retry window', function (): void {

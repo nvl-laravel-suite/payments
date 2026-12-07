@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use Nvl\Payments\Contracts\PaymentOwnerWorklist;
 use Nvl\Payments\Services\PaymentReconciliation;
 use Nvl\Payments\Services\PaymentsModelRegistry;
+use Nvl\Payments\Services\ReconcilableAttempts;
 use Nvl\Support\Ownership\Contracts\OwnershipSystemRunner;
 use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
 use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
@@ -77,6 +78,8 @@ final class PaymentsReconcileCommand extends Command
         $query = PaymentsModelRegistry::attemptQuery();
         if ($target !== null) {
             $query->whereKey($target);
+        } else {
+            ReconcilableAttempts::constrain($query->getQuery(), $query->getModel()->getTable());
         }
         $processed = 0;
         $failed = 0;

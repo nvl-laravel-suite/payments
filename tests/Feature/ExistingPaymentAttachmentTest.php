@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,7 @@ use Nvl\Payments\Contracts\PaymentManagementAccess;
 use Nvl\Payments\Contracts\PaymentOrderProvider;
 use Nvl\Payments\Definitions\Tables\PaymentsTables;
 use Nvl\Payments\Events\PaymentStateChanged;
+use Nvl\Payments\Exceptions\PaymentsException;
 use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentOperation;
 use Nvl\Payments\Services\DenyExistingPaymentOwnership;
@@ -34,6 +36,16 @@ function attachmentState(?string $intent = 'pi_existing', ?string $charge = 'ch_
 function attachPayment(string $uuid, string $reference = 'pi_existing', string $actor = 'admin', string $order = 'order-1'): array
 {
     return app(AttachExistingPaymentAction::class)->execute($order, new GenericUser(['id' => $actor]), $reference, $uuid);
+}
+
+function openHostedCheckout(string $state = 'open', string $origin = 'checkout'): PaymentAttempt
+{
+    return PaymentAttempt::create(['order_reference' => 'order-1', 'order_revision' => 'v1', 'amount_minor' => 1200, 'currency' => 'EUR', 'origin' => $origin, 'state' => $state, 'reservation_key' => 'order-1-reservation', 'stripe_checkout_session_id' => $origin === 'checkout' ? 'cs_open' : null, 'checkout_url' => 'https://checkout.stripe.com/open', 'capture_method' => 'automatic', 'expires_at' => now()->addHour()]);
+}
+
+function hostedCheckoutState(string $status, string $payment = 'unpaid'): array
+{
+    return ['sessionId' => 'cs_open', 'paymentIntentId' => null, 'accountId' => 'acct_test', 'livemode' => false, 'amountMinor' => 1200, 'currency' => 'eur', 'status' => $status, 'paymentStatus' => $payment, 'orderReference' => 'order-1', 'orderRevision' => 'v1', 'expiresAt' => CarbonImmutable::now()->addHour(), 'operationKey' => null, 'url' => null];
 }
 
 beforeEach(function (): void {
@@ -70,6 +82,67 @@ it('attaches canonical payment facts and replays its completed operation without
         ->and($result['lastSyncedAt'])->not->toBeNull()->and($result['orderReference'])->toBe('order-1')
         ->and(attachPayment($this->uuid, $reference))->toEqual($result)->and(PaymentAttempt::count())->toBe(1);
 })->with([['pi_existing', 'pi_existing'], ['ch_existing', 'pi_existing'], ['txn_existing', 'pi_existing'], ['ch_existing', null]]);
+
+it('expires an open hosted Checkout before attaching a payment taken elsewhere', function (): void {
+    $checkout = openHostedCheckout();
+    $this->gateway->shouldReceive('resolveExisting')->once()->andReturn(attachmentState());
+    $this->gateway->shouldReceive('checkout')->twice()->with('cs_open')->andReturn(hostedCheckoutState('open'), hostedCheckoutState('expired'));
+    $this->gateway->shouldReceive('expireCheckout')->once()->withArgs(fn (string $session, string $key): bool => $session === 'cs_open' && str_starts_with($key, 'payments:expire_checkout:'));
+
+    expect(attachPayment($this->uuid)['status'])->toBe('captured')
+        ->and($checkout->refresh()->state)->toBe('expired')->and($checkout->reservation_key)->toBeNull()
+        ->and(PaymentOperation::where('type', 'expire_checkout')->sole()->status)->toBe('completed')
+        ->and(PaymentOperation::where('type', 'attach_existing')->sole()->status)->toBe('completed')
+        ->and(PaymentAttempt::where('origin', 'attached')->sole()->reservation_key)->toBeNull();
+});
+
+it('refuses to attach while the open hosted Checkout may already have been paid', function (): void {
+    $checkout = openHostedCheckout();
+    $this->gateway->shouldReceive('resolveExisting')->once()->andReturn(attachmentState());
+    $this->gateway->shouldReceive('checkout')->once()->with('cs_open')->andReturn(hostedCheckoutState('complete', 'paid'));
+    $this->gateway->shouldNotReceive('expireCheckout');
+
+    expect(fn () => attachPayment($this->uuid))->toThrow(PaymentsException::class);
+    expect(PaymentAttempt::where('origin', 'attached')->count())->toBe(0)
+        ->and($checkout->refresh()->state)->toBe('processing')->and($checkout->reservation_key)->not->toBeNull();
+});
+
+it('refuses to attach while another payment or an unresolved checkout holds the order', function (string $state, string $origin, string $message): void {
+    $existing = openHostedCheckout($state, $origin);
+    $this->gateway->shouldReceive('resolveExisting')->andReturn(attachmentState());
+    $this->gateway->shouldNotReceive('checkout');
+    $this->gateway->shouldNotReceive('expireCheckout');
+
+    expect(fn () => attachPayment($this->uuid))->toThrow(PaymentsException::class, $message);
+    expect(PaymentAttempt::where('origin', 'attached')->count())->toBe(0)
+        ->and($existing->refresh()->state)->toBe($state)->and($existing->reservation_key)->not->toBeNull();
+})->with([
+    'captured Checkout' => ['captured', 'checkout', 'existing payment'],
+    'authorized embedded payment' => ['authorized', 'embedded', 'existing payment'],
+    'processing Checkout' => ['processing', 'checkout', 'existing payment'],
+    'payment exception' => ['payment_exception', 'checkout', 'existing payment'],
+    'open embedded checkout' => ['open', 'embedded', 'close it'],
+    'unresolved Checkout creation' => ['reserved', 'checkout', 'reconcile before retrying'],
+]);
+
+it('refuses to attach when a new checkout reserves the order after the open Session expired', function (): void {
+    openHostedCheckout();
+    $this->gateway->shouldReceive('resolveExisting')->once()->andReturn(attachmentState());
+    $this->gateway->shouldReceive('expireCheckout')->once();
+    $reads = 0;
+    $this->gateway->shouldReceive('checkout')->twice()->andReturnUsing(function () use (&$reads): array {
+        if (++$reads === 1) {
+            return hostedCheckoutState('open');
+        }
+        PaymentAttempt::create(['order_reference' => 'order-1', 'order_revision' => 'v1', 'amount_minor' => 1200, 'currency' => 'EUR', 'origin' => 'checkout', 'state' => 'reserved', 'reservation_key' => 'competing-reservation']);
+
+        return hostedCheckoutState('expired');
+    });
+
+    expect(fn () => attachPayment($this->uuid))->toThrow(PaymentsException::class, 'checkout reserves the order');
+    expect(PaymentAttempt::where('origin', 'attached')->count())->toBe(0)
+        ->and(PaymentAttempt::where('reservation_key', 'competing-reservation')->sole()->state)->toBe('reserved');
+});
 
 it('requires each host contract and never treats matching amount as ownership', function (string $contract, string $implementation): void {
     app()->instance($contract, new $implementation);

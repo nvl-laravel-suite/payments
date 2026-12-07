@@ -3,10 +3,19 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Nvl\Payments\Exceptions\ProviderRefused;
+use Nvl\Payments\Exceptions\ProviderUnavailable;
+use Nvl\Payments\Services\StripePaymentGateway;
 use Nvl\Payments\Testing\FakePaymentGateway;
 use Nvl\Payments\ValueObjects\OrderPaymentSnapshot;
 use Nvl\Support\Testing\FakeCall;
 use Nvl\Support\Testing\UnscriptedFakeCall;
+use Stripe\Exception\ApiConnectionException;
+use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\IdempotencyException;
+use Stripe\Exception\InvalidRequestException;
+use Stripe\Exception\RateLimitException;
+use Stripe\Exception\UnknownApiErrorException;
 
 dataset('scripted payment gateway methods', function (): array {
     $expiry = CarbonImmutable::parse('2030-01-01T12:00:00+00:00');
@@ -53,6 +62,25 @@ test('payment fake propagates exact scripted gateway exceptions', function (stri
     }
     expect(array_values($fake->calls($method)[0]->arguments))->toBe($arguments);
 })->with('scripted payment gateway methods');
+
+test('payment fake reports scripted Stripe SDK failures exactly as the Stripe adapter does', function (ApiErrorException $failure, string $reported, ?string $code, ?int $status): void {
+    $fake = (new FakePaymentGateway)->willThrow('payment', $failure);
+
+    try {
+        $fake->payment('pi_42');
+        test()->fail('The scripted Stripe failure must propagate.');
+    } catch (ProviderRefused|ProviderUnavailable $exception) {
+        expect($exception)->toBeInstanceOf($reported)
+            ->and($exception->stripeCode)->toBe($code)->and($exception->httpStatus)->toBe($status)
+            ->and($exception)->toEqual(StripePaymentGateway::providerFailure($failure));
+    }
+})->with([
+    'connection failure' => [fn () => ApiConnectionException::factory('Could not connect'), ProviderUnavailable::class, null, null],
+    'rate limit' => [fn () => RateLimitException::factory('Too many requests', 429, null, null, null, 'rate_limit'), ProviderUnavailable::class, 'rate_limit', 429],
+    'server failure' => [fn () => UnknownApiErrorException::factory('Internal error', 500), ProviderUnavailable::class, null, 500],
+    'invalid request' => [fn () => InvalidRequestException::factory('Bad amount', 400, null, null, null, 'amount_too_small'), ProviderRefused::class, 'amount_too_small', 400],
+    'changed idempotent parameters' => [fn () => IdempotencyException::factory('Keys for idempotent requests can only be used with the same parameters', 400), ProviderRefused::class, 'idempotency_error', 400],
+]);
 
 test('refund fake rejects associative or incorrectly typed results without producing financial state', function (mixed $value): void {
     $fake = (new FakePaymentGateway)->willReturn('refunds', $value);

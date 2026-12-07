@@ -38,6 +38,22 @@ it('creates four UUID-backed tables with the expected payment references', funct
     ]))->toBeTrue();
 });
 
+it('creates every Payments table on the Core connection when Payments selects no connection', function (): void {
+    config(['database.connections.payments_core' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true], 'nvl-core.connection' => 'payments_core', 'nvl-payments.connection' => null]);
+    try {
+        foreach (glob(__DIR__.'/../../database/migrations/payments/*.php') as $path) {
+            (require $path)->up();
+        }
+        foreach ([PaymentsTables::Attempts, PaymentsTables::Operations, PaymentsTables::Refunds, PaymentsTables::WebhookEvents, PaymentsTables::LedgerFacts, PaymentsTables::Customers, PaymentsTables::WebhookInbox] as $name) {
+            expect(Schema::connection('payments_core')->hasTable(PaymentsTables::get($name)))->toBeTrue($name);
+        }
+        expect(Schema::connection('payments_core')->hasColumn(PaymentsTables::get(PaymentsTables::Attempts), 'embedded_methods'))->toBeTrue();
+    } finally {
+        DB::purge('payments_core');
+        config(['nvl-core.connection' => null]);
+    }
+});
+
 it('guards every financial table against migration rollback by default', function (): void {
     $migration = require __DIR__.'/../../database/migrations/payments/2026_09_28_000001_nvl_payments_create_payments_tables.php';
     $attempts = PaymentsTables::get(PaymentsTables::Attempts);

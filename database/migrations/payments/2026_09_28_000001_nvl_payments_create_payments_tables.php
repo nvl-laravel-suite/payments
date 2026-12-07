@@ -7,16 +7,15 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\Builder;
 use Illuminate\Support\Facades\Schema;
 use Nvl\Payments\Definitions\Tables\PaymentsTables;
+use Nvl\Support\Config\PackageStorage;
 
 /** Creates portable audit stores for order payment attempts and Stripe events. */
 return new class extends Migration
 {
-    /** Use the configured Payments connection or Laravel's default connection. */
+    /** Use the canonical Payments connection shared by the later migrations and every Payments model. */
     public function getConnection(): ?string
     {
-        $connection = config('nvl-payments.connection');
-
-        return is_string($connection) ? $connection : null;
+        return PackageStorage::connection('payments');
     }
 
     /** Create the four UUID-backed Payments tables and their identity constraints. */

@@ -71,11 +71,18 @@ it('reserves before Stripe outside transactions and reuses the original hosted U
         ->and(PaymentAttempt::count())->toBe(1)->and(PaymentOperation::sole()->status)->toBe('completed');
 });
 
-it('keeps failed or ambiguous creates reserved and blocks subsequent creates', function (): void {
-    $this->gateway->shouldReceive('createCheckout')->once()->andThrow(new RuntimeException('API timeout'));
+it('keeps failed or ambiguous creates reserved and repeats only the original Session request', function (): void {
+    $keys = [];
+    $this->gateway->shouldReceive('createCheckout')->twice()->andReturnUsing(function ($order, $capture, $success, $cancel, $expiry, $key) use (&$keys): never {
+        $keys[] = $key;
+        throw new RuntimeException('API timeout');
+    });
     expect(fn () => startTestCheckout())->toThrow(RuntimeException::class);
     expect(PaymentOperation::sole()->status)->toBe('unknown')->and(PaymentAttempt::sole()->reservation_key)->not->toBeNull();
-    expect(fn () => startTestCheckout())->toThrow(DomainException::class);
+    expect(fn () => startTestCheckout())->toThrow(RuntimeException::class);
+    expect($keys)->toHaveCount(2)->and($keys[1])->toBe($keys[0])->and($keys[0])->toBe(PaymentOperation::sole()->idempotency_key)
+        ->and(PaymentAttempt::count())->toBe(1)->and(PaymentOperation::sole()->status)->toBe('unknown')
+        ->and(PaymentAttempt::sole()->reservation_key)->not->toBeNull();
 });
 
 it('releases a definitively refused Checkout and preserves ambiguous operation identities', function (PaymentsException $failure, string $status): void {
@@ -130,6 +137,23 @@ it('applies exact minor-unit minimums before reserving a hosted Checkout', funct
     'exact EUR minimum' => [50, 50, true],
     'host-configured minimum' => [50, 100, false],
 ]);
+
+it('keeps the shortest accepted Checkout window above the Stripe minimum when the Session is created', function (): void {
+    config(['nvl-payments.checkout.expires_in_minutes' => 30]);
+    $reservedAt = CarbonImmutable::parse('2026-12-04 10:00:00.900', 'UTC');
+    CarbonImmutable::setTestNow($reservedAt);
+    try {
+        $this->gateway->shouldReceive('createCheckout')->once()->andReturnUsing(function ($order, $capture, $success, $cancel, CarbonImmutable $expiry) use ($reservedAt): array {
+            expect($expiry->getTimestamp())->toBeGreaterThanOrEqual($reservedAt->addSeconds(30)->addMinutes(30)->getTimestamp())
+                ->and($expiry->getTimestamp())->toBeLessThanOrEqual($reservedAt->addMinutes(31)->getTimestamp());
+
+            return ['sessionId' => 'cs_1', 'url' => 'https://checkout.stripe.com/one', 'expiresAt' => $expiry];
+        });
+        expect(startTestCheckout()['sessionId'])->toBe('cs_1');
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+});
 
 it('rejects either return URL outside the configured HTTPS hosts', function (string $url): void {
     expect(fn () => startTestCheckout(success: $url))->toThrow(InvalidArgumentException::class);
