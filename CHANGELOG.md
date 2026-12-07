@@ -5,6 +5,8 @@ All notable changes to `nvl/payments` are documented here.
 
 ## [Unreleased]
 
+## [7.7.1] - 2026-12-07
+
 ### Fixed
 
 - Reconciliation (the scheduled `nvl:payments:reconcile`, `EmbeddedPayments::settle()` and a `start()` after the window) no longer cancels an embedded manual-capture authorization once its checkout window has passed. Only unpaid intents (`requires_payment_method`, `requires_confirmation`, `requires_action`) are canceled on expiry; previously a valid authorization was voided and the host's later `capture()` failed.
@@ -19,6 +21,12 @@ All notable changes to `nvl/payments` are documented here.
 - A rate-limited hosted Checkout creation (HTTP 429 reported as `ProviderUnavailable`, or a raw `RateLimitException` from a custom SDK binding) stays reserved and is repeated with the same idempotency key instead of releasing the order. The Stripe adapter already reported rate limits as retryable; the README listed them among released refusals.
 - `FakePaymentGateway` reports a scripted Stripe SDK exception (`Stripe\Exception\ApiErrorException`) as `ProviderUnavailable` or `ProviderRefused`, exactly as the Stripe adapter does. Other scripted exceptions are still thrown unchanged; host tests that expected the raw SDK exception must expect the Payments exception.
 - The Stripe adapter reports an idempotency parameter mismatch (`IdempotencyException`) as `ProviderRefused` with `stripeCode` `idempotency_error` instead of `null`.
+
+<!-- NVL GENERATED CHANGES START -->
+### Changed
+
+- Waves 1-3 correctness, security, curl reuse, and skill fixes across 15 packages
+<!-- NVL GENERATED CHANGES END -->
 
 ## [7.7.0] - 2026-11-17
 
