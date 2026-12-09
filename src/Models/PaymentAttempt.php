@@ -10,17 +10,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Nvl\Payments\Database\Factories\PaymentAttemptFactory;
 use Nvl\Payments\Definitions\Tables\PaymentsTables;
-use Nvl\Payments\Models\Concerns\HasPaymentOwnership;
 use Nvl\Payments\Models\Concerns\UsesPaymentsConnection;
 use Nvl\Payments\Support\PaymentInstantCast;
 use Nvl\Support\Config\PackageStorage;
-use Nvl\Support\Ownership\Contracts\Ownable;
 
 /**
  * Represents one historical attempt to pay a host-owned order.
  *
- * @property string $owner_scope_key
- * @property string|null $owner_reference
  * @property string $id
  * @property string $order_reference
  * @property string $order_revision
@@ -58,12 +54,11 @@ use Nvl\Support\Ownership\Contracts\Ownable;
  *
  * @nvl-consumer-read id
  */
-class PaymentAttempt extends Model implements Ownable
+class PaymentAttempt extends Model
 {
     /** @use HasFactory<PaymentAttemptFactory> */
     use HasFactory;
 
-    use HasPaymentOwnership;
     use HasUuids;
     use UsesPaymentsConnection;
 

@@ -11,17 +11,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use Nvl\Payments\Database\Factories\PaymentRefundFactory;
 use Nvl\Payments\Definitions\Tables\PaymentsTables;
-use Nvl\Payments\Models\Concerns\HasPaymentOwnership;
 use Nvl\Payments\Models\Concerns\UsesPaymentsConnection;
 use Nvl\Payments\Services\PaymentsModelRegistry;
 use Nvl\Support\Config\PackageStorage;
-use Nvl\Support\Ownership\Contracts\Ownable;
 
 /**
  * Stores one requested or confirmed refund against an order payment.
  *
- * @property string $owner_scope_key
- * @property string|null $owner_reference
  * @property string $id
  * @property string $payment_attempt_id
  * @property string $payment_operation_id
@@ -43,12 +39,11 @@ use Nvl\Support\Ownership\Contracts\Ownable;
  *
  * @nvl-consumer-read id
  */
-class PaymentRefund extends Model implements Ownable
+class PaymentRefund extends Model
 {
     /** @use HasFactory<PaymentRefundFactory> */
     use HasFactory;
 
-    use HasPaymentOwnership;
     use HasUuids;
     use UsesPaymentsConnection;
 

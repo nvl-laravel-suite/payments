@@ -6,7 +6,7 @@ description: Use when integrating one-time Stripe order payments with nvl/paymen
 # NVL Payments
 
 Payments targets PHP 8.4 and Laravel 13 and requires Core and Stripe PHP.
-Billing, Cashier, Tenancy and DTO libraries are not required.
+Billing, Cashier and DTO libraries are not required.
 The host owns orders, pricing, authorization, fulfillment and HTTP.
 Native services own provider identity, operation journals, balance reservations and reconciliation.
 

@@ -13,7 +13,6 @@ Search for the relevant fully qualified service or contract and read only its ma
 - `Nvl\Payments\Contracts\PaymentLedgerProjector`
 - `Nvl\Payments\Contracts\PaymentManagementAccess`
 - `Nvl\Payments\Contracts\PaymentOrderProvider`
-- `Nvl\Payments\Contracts\PaymentOwnerWorklist`
 - `Nvl\Payments\Contracts\PaymentRefundLookup`
 - `Nvl\Payments\Database\Factories\PaymentAttemptFactory`
 - `Nvl\Payments\Database\Factories\PaymentOperationFactory`
@@ -156,15 +155,6 @@ public abstract function assertCanManage(Illuminate\Contracts\Auth\Authenticatab
 ```text
 interface Nvl\Payments\Contracts\PaymentOrderProvider
 public abstract function resolve(string $orderReference): Nvl\Payments\ValueObjects\OrderPaymentSnapshot
-```
-
-## Nvl\Payments\Contracts\PaymentOwnerWorklist
-
-```text
-interface Nvl\Payments\Contracts\PaymentOwnerWorklist
-public abstract function owners(?string $attemptId, int $limit): iterable
-@return iterable<OwnerReference>
-resolved @return iterable<Nvl\Support\Ownership\ValueObjects\OwnerReference>
 ```
 
 ## Nvl\Payments\Contracts\PaymentRefundLookup
@@ -507,25 +497,11 @@ public readonly string $refundId
 ## Nvl\Payments\Models\PaymentAttempt
 
 ```text
-class Nvl\Payments\Models\PaymentAttempt extends Illuminate\Database\Eloquent\Model implements Nvl\Support\Ownership\Contracts\Ownable
+class Nvl\Payments\Models\PaymentAttempt extends Illuminate\Database\Eloquent\Model
 public const string TABLE=\Nvl\Payments\Definitions\Tables\PaymentsTables::Attempts
-public function delete(): mixed
-@return ($this is Pivot ? (bool | int | null) : (bool | null))
-resolved @return ($this is Illuminate\Database\Eloquent\Relations\Pivot ? (bool | int | null) : (bool | null))
-public function fresh(mixed $with=[]): ?static
-@param (array<array-key, mixed> | string) $with
 public function getConnectionName(): ?string
 public function getForeignKey(): string
 public function getTable(): string
-public function newQueryForRestoration(mixed $ids): Illuminate\Database\Eloquent\Builder
-@param (int | string | array<array-key, (int | string)>) $ids
-@return Builder<static>
-resolved @return Illuminate\Database\Eloquent\Builder<Nvl\Payments\Models\PaymentAttempt>
-public static function ownershipDefinition(): Nvl\Support\Ownership\ValueObjects\OwnershipDefinition
-public function refresh(): static
-public function refreshForUpdate(): static
-public function save(array $options=[]): bool
-@param array<string, mixed> $options
 @property int $amount_minor
 @property (string | null) $capture_method
 @property int $captured_amount_minor
@@ -551,8 +527,6 @@ resolved @property (Illuminate\Support\Carbon | null) $last_synced_at
 @property string $order_reference
 @property string $order_revision
 @property string $origin
-@property (string | null) $owner_reference
-@property string $owner_scope_key
 @property int $refunded_amount_minor
 @property (string | null) $reservation_key
 @property string $state
@@ -568,24 +542,10 @@ resolved @property (Illuminate\Support\Carbon | null) $updated_at
 ## Nvl\Payments\Models\PaymentOperation
 
 ```text
-class Nvl\Payments\Models\PaymentOperation extends Illuminate\Database\Eloquent\Model implements Nvl\Support\Ownership\Contracts\Ownable
+class Nvl\Payments\Models\PaymentOperation extends Illuminate\Database\Eloquent\Model
 public const string TABLE=\Nvl\Payments\Definitions\Tables\PaymentsTables::Operations
-public function delete(): mixed
-@return ($this is Pivot ? (bool | int | null) : (bool | null))
-resolved @return ($this is Illuminate\Database\Eloquent\Relations\Pivot ? (bool | int | null) : (bool | null))
-public function fresh(mixed $with=[]): ?static
-@param (array<array-key, mixed> | string) $with
 public function getConnectionName(): ?string
 public function getTable(): string
-public function newQueryForRestoration(mixed $ids): Illuminate\Database\Eloquent\Builder
-@param (int | string | array<array-key, (int | string)>) $ids
-@return Builder<static>
-resolved @return Illuminate\Database\Eloquent\Builder<Nvl\Payments\Models\PaymentOperation>
-public static function ownershipDefinition(): Nvl\Support\Ownership\ValueObjects\OwnershipDefinition
-public function refresh(): static
-public function refreshForUpdate(): static
-public function save(array $options=[]): bool
-@param array<string, mixed> $options
 @property (string | null) $actor_reference
 @property (Carbon | null) $created_at
 resolved @property (Illuminate\Support\Carbon | null) $created_at
@@ -593,8 +553,6 @@ resolved @property (Illuminate\Support\Carbon | null) $created_at
 @property string $idempotency_key
 @property string $input_fingerprint
 @property string $order_reference
-@property (string | null) $owner_reference
-@property string $owner_scope_key
 @property (string | null) $payment_attempt_id
 @property (Carbon | null) $resolved_at
 resolved @property (Illuminate\Support\Carbon | null) $resolved_at
@@ -609,28 +567,14 @@ resolved @property (Illuminate\Support\Carbon | null) $updated_at
 ## Nvl\Payments\Models\PaymentRefund
 
 ```text
-class Nvl\Payments\Models\PaymentRefund extends Illuminate\Database\Eloquent\Model implements Nvl\Support\Ownership\Contracts\Ownable
+class Nvl\Payments\Models\PaymentRefund extends Illuminate\Database\Eloquent\Model
 public const string TABLE=\Nvl\Payments\Definitions\Tables\PaymentsTables::Refunds
-public function delete(): mixed
-@return ($this is Pivot ? (bool | int | null) : (bool | null))
-resolved @return ($this is Illuminate\Database\Eloquent\Relations\Pivot ? (bool | int | null) : (bool | null))
-public function fresh(mixed $with=[]): ?static
-@param (array<array-key, mixed> | string) $with
 public function getConnectionName(): ?string
 public function getForeignKey(): string
 public function getTable(): string
-public function newQueryForRestoration(mixed $ids): Illuminate\Database\Eloquent\Builder
-@param (int | string | array<array-key, (int | string)>) $ids
-@return Builder<static>
-resolved @return Illuminate\Database\Eloquent\Builder<Nvl\Payments\Models\PaymentRefund>
-public static function ownershipDefinition(): Nvl\Support\Ownership\ValueObjects\OwnershipDefinition
 public function paymentAttempt(): Illuminate\Database\Eloquent\Relations\BelongsTo
 @return BelongsTo<PaymentAttempt, $this>
 resolved @return Illuminate\Database\Eloquent\Relations\BelongsTo<Nvl\Payments\Models\PaymentAttempt, $this>
-public function refresh(): static
-public function refreshForUpdate(): static
-public function save(array $options=[]): bool
-@param array<string, mixed> $options
 @property int $amount_minor
 @property (Carbon | null) $created_at
 resolved @property (Illuminate\Support\Carbon | null) $created_at
@@ -640,8 +584,6 @@ resolved @property (Illuminate\Support\Carbon | null) $created_at
 @property (Carbon | null) $last_synced_at
 resolved @property (Illuminate\Support\Carbon | null) $last_synced_at
 @property int $ledger_transition
-@property (string | null) $owner_reference
-@property string $owner_scope_key
 @property string $payment_attempt_id
 @property string $payment_operation_id
 @property (string | null) $reason
@@ -655,30 +597,14 @@ resolved @property (Illuminate\Support\Carbon | null) $updated_at
 ## Nvl\Payments\Models\PaymentWebhookEvent
 
 ```text
-class Nvl\Payments\Models\PaymentWebhookEvent extends Illuminate\Database\Eloquent\Model implements Nvl\Support\Ownership\Contracts\Ownable
+class Nvl\Payments\Models\PaymentWebhookEvent extends Illuminate\Database\Eloquent\Model
 public const string TABLE=\Nvl\Payments\Definitions\Tables\PaymentsTables::WebhookEvents
-public function delete(): mixed
-@return ($this is Pivot ? (bool | int | null) : (bool | null))
-resolved @return ($this is Illuminate\Database\Eloquent\Relations\Pivot ? (bool | int | null) : (bool | null))
-public function fresh(mixed $with=[]): ?static
-@param (array<array-key, mixed> | string) $with
 public function getConnectionName(): ?string
 public function getTable(): string
-public function newQueryForRestoration(mixed $ids): Illuminate\Database\Eloquent\Builder
-@param (int | string | array<array-key, (int | string)>) $ids
-@return Builder<static>
-resolved @return Illuminate\Database\Eloquent\Builder<Nvl\Payments\Models\PaymentWebhookEvent>
-public static function ownershipDefinition(): Nvl\Support\Ownership\ValueObjects\OwnershipDefinition
-public function refresh(): static
-public function refreshForUpdate(): static
-public function save(array $options=[]): bool
-@param array<string, mixed> $options
 @property (Carbon | null) $created_at
 resolved @property (Illuminate\Support\Carbon | null) $created_at
 @property string $id
 @property (string | null) $outcome
-@property (string | null) $owner_reference
-@property string $owner_scope_key
 @property (Carbon | null) $processed_at
 resolved @property (Illuminate\Support\Carbon | null) $processed_at
 @property string $status
@@ -695,7 +621,7 @@ resolved @property (Illuminate\Support\Carbon | null) $updated_at
 
 ```text
 class Nvl\Payments\Services\EmbeddedPayments
-public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\PaymentIntentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentOrderOwnership $scope, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentReconciliation $reconciliation, ?Nvl\Payments\Services\PaymentCustomers $customers=null): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\PaymentIntentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Support\Auth\CanonicalActorResolver $actors, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentReconciliation $reconciliation, ?Nvl\Payments\Services\PaymentCustomers $customers=null): mixed
 public function close(string $attemptReference, Illuminate\Contracts\Auth\Authenticatable $actor): bool
 public function recover(string $attemptReference, string $intentId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
 public function settle(string $attemptReference, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
@@ -708,7 +634,7 @@ resolved @return array{intentId: string, clientSecret: string, publishableKey: s
 
 ```text
 class Nvl\Payments\Services\PaymentAuthorizations
-public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentOrderOwnership $scope): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Support\Auth\CanonicalActorResolver $actors): mixed
 public function cancel(Nvl\Payments\Models\PaymentAttempt|string $attempt, string $operationId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
 public function capture(Nvl\Payments\Models\PaymentAttempt|string $attempt, int $amountMinor, string $operationId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
 ```
@@ -717,7 +643,7 @@ public function capture(Nvl\Payments\Models\PaymentAttempt|string $attempt, int 
 
 ```text
 class Nvl\Payments\Services\PaymentCheckout
-public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\ExistingPaymentOwnership $ownership, Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentReconciliation $reconciler, Nvl\Payments\Services\PaymentOrderOwnership $scope, ?Nvl\Payments\Services\PaymentLedgerOutbox $outbox=null): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\ExistingPaymentOwnership $ownership, Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentReconciliation $reconciler, Nvl\Support\Auth\CanonicalActorResolver $actors, ?Nvl\Payments\Services\PaymentLedgerOutbox $outbox=null): mixed
 public function attach(string $orderReference, string $stripeReference, string $operationId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
 public function recover(Nvl\Payments\Models\PaymentAttempt|string $attempt, string $stripeSessionId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
 public function start(string $orderReference, Illuminate\Contracts\Auth\Authenticatable $actor, string $successUrl, string $cancelUrl): array
@@ -737,7 +663,7 @@ public function retry(int $limit=100): int
 
 ```text
 class Nvl\Payments\Services\PaymentReadService
-public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Services\PaymentProjection $projection, Nvl\Payments\Services\PaymentOrderOwnership $scope): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Services\PaymentProjection $projection, Nvl\Support\Auth\CanonicalActorResolver $actors): mixed
 public function forOrder(string $orderReference, Illuminate\Contracts\Auth\Authenticatable $actor): array
 @return array{orderReference: string, payments: list<PaymentSnapshot>, refunds: list<RefundSnapshot>}
 resolved @return array{orderReference: string, payments: list<array{attemptId: string, orderReference: string, orderRevision: string, amountMinor: int, capturedAmountMinor: int, refundedAmountMinor: int, currency: string, status: string, exceptionReason: ?string, origin: string, checkoutSessionId: ?string, paymentIntentId: ?string, chargeId: ?string, cardBrand: ?string, cardLastFour: ?string, cardExpiryMonth: ?int, cardExpiryYear: ?int, wallet: ?string, accountId: ?string, livemode: ?bool, captureMethod: ?string, expiresAt: ?Carbon\CarbonImmutable, lastSyncedAt: ?Carbon\CarbonImmutable, reservedRefundAmountMinor: int, refundableAmountMinor: int}>, refunds: list<array{refundId: string, paymentAttemptId: string, operationId: string, amountMinor: int, currency: string, reason: ?string, status: string, stripeRefundId: ?string, lastSyncedAt: ?Carbon\CarbonImmutable}>}
@@ -747,7 +673,7 @@ resolved @return array{orderReference: string, payments: list<array{attemptId: s
 
 ```text
 class Nvl\Payments\Services\PaymentReconciliation
-public function __construct(Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\RefundBalance $balance, Nvl\Payments\Ownership\PaymentsIntegrityGuard $integrity, Nvl\Payments\Services\PaymentRefundWriter $refundWriter, Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Services\PaymentOrderOwnership $scope, ?Nvl\Support\Events\DomainEventDispatcher $domainEvents=null, ?Nvl\Payments\Services\PaymentLedgerOutbox $outbox=null): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\RefundBalance $balance, Nvl\Payments\Services\PaymentRefundWriter $refundWriter, Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Support\Auth\CanonicalActorResolver $actors, ?Nvl\Support\Events\DomainEventDispatcher $domainEvents=null, ?Nvl\Payments\Services\PaymentLedgerOutbox $outbox=null): mixed
 public function reconcile(Nvl\Payments\Models\PaymentAttempt|string $attempt, ?string $recoverySessionId=null): Nvl\Payments\Models\PaymentAttempt
 public function resolveException(Nvl\Payments\Models\PaymentAttempt|string $attempt, string $operationId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentAttempt
 ```
@@ -756,7 +682,7 @@ public function resolveException(Nvl\Payments\Models\PaymentAttempt|string $atte
 
 ```text
 class Nvl\Payments\Services\PaymentRefunds
-public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\RefundBalance $balance, Nvl\Payments\Services\PaymentOrderOwnership $scope, Nvl\Payments\Services\PaymentRefundWriter $refundWriter, ?Nvl\Payments\Services\PaymentLedgerOutbox $outbox=null): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentOrderProvider $orders, Nvl\Payments\Contracts\PaymentManagementAccess $access, Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentOperationJournal $journal, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Services\RefundBalance $balance, Nvl\Support\Auth\CanonicalActorResolver $actors, Nvl\Payments\Services\PaymentRefundWriter $refundWriter, ?Nvl\Payments\Services\PaymentLedgerOutbox $outbox=null): mixed
 public function refund(Nvl\Payments\Models\PaymentAttempt|string $attempt, int $amountMinor, string $reason, ?string $note, string $operationId, Illuminate\Contracts\Auth\Authenticatable $actor): Nvl\Payments\Models\PaymentRefund
 ```
 
@@ -764,7 +690,7 @@ public function refund(Nvl\Payments\Models\PaymentAttempt|string $attempt, int $
 
 ```text
 class Nvl\Payments\Services\PaymentWebhooks
-public function __construct(Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentStateSyncer $syncer, Nvl\Payments\Ownership\PaymentsProviderAdmission $ownership, ?Nvl\Payments\Services\PaymentReconciliation $reconciliation=null, ?Nvl\Payments\Services\PaymentWebhookInbox $inbox=null): mixed
+public function __construct(Nvl\Payments\Contracts\PaymentGateway $gateway, Nvl\Payments\Services\PaymentStateSyncer $syncer, ?Nvl\Payments\Services\PaymentReconciliation $reconciliation=null, ?Nvl\Payments\Services\PaymentWebhookInbox $inbox=null): mixed
 public function enqueue(#[SensitiveParameter()] string $payload, #[SensitiveParameter()] string $signature): void
 public static function eventTypes(): array
 @return list<string>
@@ -860,14 +786,13 @@ public function assertReplay(Nvl\Payments\Services\PaymentLedgerDelivery $delive
 
 ```text
 final readonly class Nvl\Payments\ValueObjects\OrderPaymentSnapshot implements JsonSerializable
-public function __construct(string $reference, string $revision, int $amountMinor, string $currency, string $label, ?string $email, bool $payable, ?Nvl\Support\Ownership\ValueObjects\OwnerReference $owner=null): mixed
+public function __construct(string $reference, string $revision, int $amountMinor, string $currency, string $label, ?string $email, bool $payable): mixed
 public function jsonSerialize(): array
 @return array{reference: string, revision: string, amountMinor: int, currency: string, label: string, email: ?string, payable: bool}
 public readonly int $amountMinor
 public readonly string $currency
 public readonly ?string $email
 public readonly string $label
-public readonly ?Nvl\Support\Ownership\ValueObjects\OwnerReference $owner
 public readonly bool $payable
 public readonly string $reference
 public readonly string $revision

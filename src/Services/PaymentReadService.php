@@ -9,6 +9,7 @@ use Nvl\Payments\Contracts\PaymentManagementAccess;
 use Nvl\Payments\Contracts\PaymentOrderProvider;
 use Nvl\Payments\Enums\PaymentsResponseCode;
 use Nvl\Payments\Exceptions\PaymentsException;
+use Nvl\Support\Auth\CanonicalActorResolver;
 
 /**
  * Returns authorized order timelines using two configured-connection queries.
@@ -21,7 +22,7 @@ use Nvl\Payments\Exceptions\PaymentsException;
 class PaymentReadService
 {
     /** Inject host order admission and immutable projection mapping. */
-    public function __construct(private readonly PaymentOrderProvider $orders, private readonly PaymentManagementAccess $access, private readonly PaymentProjection $projection, private readonly PaymentOrderOwnership $scope) {}
+    public function __construct(private readonly PaymentOrderProvider $orders, private readonly PaymentManagementAccess $access, private readonly PaymentProjection $projection, private readonly CanonicalActorResolver $actors) {}
 
     /**
      * Resolve and authorize the host order before reading its payment history.
@@ -31,7 +32,7 @@ class PaymentReadService
     public function forOrder(string $orderReference, Authenticatable $actor): array
     {
         $order = $this->orders->resolve($orderReference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, 'view', $order);
         if ($order->reference !== $orderReference) {
             throw PaymentsException::because(PaymentsResponseCode::ProviderIdentityMismatch, 'Order provider returned a different order.');

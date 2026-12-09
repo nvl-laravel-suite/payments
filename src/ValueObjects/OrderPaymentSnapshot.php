@@ -6,7 +6,6 @@ namespace Nvl\Payments\ValueObjects;
 
 use InvalidArgumentException;
 use JsonSerializable;
-use Nvl\Support\Ownership\ValueObjects\OwnerReference;
 
 /**
  * Immutable server-calculated payment facts for a host-owned order.
@@ -27,7 +26,6 @@ final readonly class OrderPaymentSnapshot implements JsonSerializable
         public string $label,
         public ?string $email,
         public bool $payable,
-        public ?OwnerReference $owner = null,
     ) {
         foreach ([$this->reference, $this->revision] as $identity) {
             // The /u modifier fails on invalid UTF-8 and counts code points for the length bound.
@@ -49,7 +47,7 @@ final readonly class OrderPaymentSnapshot implements JsonSerializable
         }
     }
 
-    /** Preserve the original provider fingerprint shape independently from native admission metadata.
+    /** Preserve the canonical provider fingerprint shape.
      * @return array{reference:string,revision:string,amountMinor:int,currency:string,label:string,email:?string,payable:bool}
      */
     public function jsonSerialize(): array

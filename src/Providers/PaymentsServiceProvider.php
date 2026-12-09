@@ -6,7 +6,6 @@ namespace Nvl\Payments\Providers;
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
-use Nvl\Ownership\Services\OwnershipAdoptionRegistry;
 use Nvl\Payments\Console\Commands\PaymentsDoctorCommand;
 use Nvl\Payments\Console\Commands\PaymentsReconcileCommand;
 use Nvl\Payments\Console\Commands\PaymentsRetryCommand;
@@ -15,12 +14,8 @@ use Nvl\Payments\Contracts\PaymentGateway;
 use Nvl\Payments\Contracts\PaymentIntentGateway;
 use Nvl\Payments\Contracts\PaymentManagementAccess;
 use Nvl\Payments\Contracts\PaymentOrderProvider;
-use Nvl\Payments\Contracts\PaymentOwnerWorklist;
 use Nvl\Payments\Http\PaymentWebhookController;
 use Nvl\Payments\Http\RequirePaymentWebhookSecret;
-use Nvl\Payments\Ownership\PaymentsAdoptionAdapter;
-use Nvl\Payments\Ownership\PaymentsResourceRegistrar;
-use Nvl\Payments\Ownership\StoredPaymentOwnerWorklist;
 use Nvl\Payments\Services\DenyExistingPaymentOwnership;
 use Nvl\Payments\Services\DenyPaymentManagementAccess;
 use Nvl\Payments\Services\DenyPaymentOrderProvider;
@@ -32,14 +27,12 @@ use Nvl\Support\Bindings\RequiredBindings;
 use Nvl\Support\Doctor\DoctorCheck;
 use Nvl\Support\Doctor\PackageDoctorContributor;
 use Nvl\Support\Globals\GlobalNames;
-use Nvl\Support\Ownership\Contracts\OwnershipIntegratedProvider;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 use Nvl\Support\Traits\MergesPackageConfiguration;
 use Nvl\Support\Traits\RegistersNamespacedResources;
 use Stripe\StripeClient;
 
 /** Registers disabled-by-default Payments configuration and migration resources. */
-final class PaymentsServiceProvider extends ServiceProvider implements OwnershipIntegratedProvider
+final class PaymentsServiceProvider extends ServiceProvider
 {
     use MergesPackageConfiguration;
     use RegistersNamespacedResources;
@@ -57,12 +50,6 @@ final class PaymentsServiceProvider extends ServiceProvider implements Ownership
             return PackageDoctorContributor::booleanChecks($report, 'nvl:payments:doctor');
         });
 
-        $this->app->booted(function (): void {
-            (new PaymentsResourceRegistrar)->register($this->app->make(OwnershipResourceRegistry::class), config('nvl-ownership.enabled') === true && config('nvl-payments.ownership.scoped', true) === true);
-            if ($this->app->bound(OwnershipAdoptionRegistry::class)) {
-                $this->app->make(OwnershipAdoptionRegistry::class)->register('payments', PaymentsAdoptionAdapter::class);
-            }
-        });
         $this->mergePackageConfiguration(__DIR__.'/../../config/nvl-payments.php', 'payments');
         $this->app->singleton(PaymentsModelRegistry::class);
         $this->app->booting(fn () => $this->app->make(PaymentsModelRegistry::class)->prepare());
@@ -87,7 +74,6 @@ final class PaymentsServiceProvider extends ServiceProvider implements Ownership
 
             return $gateway;
         });
-        $this->app->bindIf(PaymentOwnerWorklist::class, StoredPaymentOwnerWorklist::class);
         $this->app->bindIf(PaymentOrderProvider::class, DenyPaymentOrderProvider::class);
         $this->app->bindIf(PaymentManagementAccess::class, DenyPaymentManagementAccess::class);
         $this->app->bindIf(ExistingPaymentOwnership::class, DenyExistingPaymentOwnership::class);

@@ -5,6 +5,12 @@ All notable changes to `nvl/payments` are documented here.
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-09
+
+### Breaking Changes
+
+- Advance to NVL Light family 8.0.0 and remove multi-tenant `nvl/ownership` isolation, adoption adapters, and `HasOwnership` model coupling.
+
 ## [7.7.1] - 2026-12-07
 
 ### Fixed

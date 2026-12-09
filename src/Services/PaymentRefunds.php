@@ -17,6 +17,7 @@ use Nvl\Payments\Exceptions\ProviderRefused;
 use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentOperation;
 use Nvl\Payments\Models\PaymentRefund;
+use Nvl\Support\Auth\CanonicalActorResolver;
 use Stripe\Exception\InvalidRequestException;
 use Throwable;
 
@@ -35,7 +36,7 @@ class PaymentRefunds
         private readonly PaymentOperationJournal $journal,
         private readonly PaymentStateSyncer $syncer,
         private readonly RefundBalance $balance,
-        private readonly PaymentOrderOwnership $scope,
+        private readonly CanonicalActorResolver $actors,
         private readonly PaymentRefundWriter $refundWriter,
         private readonly ?PaymentLedgerOutbox $outbox = null,
     ) {}
@@ -50,7 +51,7 @@ class PaymentRefunds
         $attemptId = $attempt instanceof PaymentAttempt ? $attempt->id : $attempt;
         $attempt = PaymentsModelRegistry::findAttemptOrFail($attemptId);
         $order = $this->orders->resolve($attempt->order_reference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, 'refund', $order);
         if (! config()->boolean('nvl-payments.enabled')) {
             throw PaymentsException::because(PaymentsResponseCode::FeatureDisabled, 'Payments is disabled.');

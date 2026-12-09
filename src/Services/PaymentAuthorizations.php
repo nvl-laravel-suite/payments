@@ -14,6 +14,7 @@ use Nvl\Payments\Enums\PaymentsResponseCode;
 use Nvl\Payments\Exceptions\PaymentsException;
 use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentOperation;
+use Nvl\Support\Auth\CanonicalActorResolver;
 use Throwable;
 
 /**
@@ -33,7 +34,7 @@ class PaymentAuthorizations
         private readonly PaymentGateway $gateway,
         private readonly PaymentOperationJournal $journal,
         private readonly PaymentStateSyncer $syncer,
-        private readonly PaymentOrderOwnership $scope,
+        private readonly CanonicalActorResolver $actors,
     ) {}
 
     /** Capture an authorized payment for the exact integer amount. */
@@ -53,7 +54,7 @@ class PaymentAuthorizations
     {
         $attempt = PaymentsModelRegistry::findAttemptOrFail($attemptId);
         $order = $this->orders->resolve($attempt->order_reference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, $kind, $order);
         if (! config()->boolean('nvl-payments.enabled')) {
             throw PaymentsException::because(PaymentsResponseCode::FeatureDisabled, 'Payments is disabled.');

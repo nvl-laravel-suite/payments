@@ -18,6 +18,7 @@ use Nvl\Payments\Exceptions\ProviderRefused;
 use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentOperation;
 use Nvl\Payments\ValueObjects\OrderPaymentSnapshot;
+use Nvl\Support\Auth\CanonicalActorResolver;
 use Throwable;
 
 /**
@@ -36,7 +37,7 @@ class EmbeddedPayments
         private readonly PaymentManagementAccess $access,
         private readonly PaymentIntentGateway $gateway,
         private readonly PaymentOperationJournal $journal,
-        private readonly PaymentOrderOwnership $scope,
+        private readonly CanonicalActorResolver $actors,
         private readonly PaymentStateSyncer $syncer,
         private readonly PaymentReconciliation $reconciliation,
         private readonly ?PaymentCustomers $customers = null,
@@ -71,7 +72,7 @@ class EmbeddedPayments
             try {
                 $attempt = $connection->transaction(function () use ($order, $attemptReference, $actorId, $capture, $methods, $expiry, $customer, $hostCustomerReference): PaymentAttempt {
                     $operation = $this->reserve($order, $attemptReference, (string) $actorId, $hostCustomerReference);
-                    $reservation = $this->scope->reservationKey($order->reference);
+                    $reservation = hash('sha256', $order->reference);
                     PaymentOperation::query()->whereKey($operation->id)->update(['id' => $operation->id]);
                     $attempt = PaymentsModelRegistry::attemptQuery()->find($attemptReference);
                     if ($attempt === null) {
@@ -210,7 +211,7 @@ class EmbeddedPayments
         if ($order->reference !== $reference) {
             throw PaymentsException::because(PaymentsResponseCode::ProviderIdentityMismatch, 'Order provider returned a different order.');
         }
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, $ability, $order);
 
         return $actor;

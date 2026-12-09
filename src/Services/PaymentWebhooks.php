@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\Config;
 use Nvl\Payments\Contracts\PaymentGateway;
 use Nvl\Payments\Enums\PaymentsResponseCode;
 use Nvl\Payments\Exceptions\PaymentsException;
-use Nvl\Payments\Ownership\PaymentsProviderAdmission;
 use Stripe\Event;
 use Stripe\Exception\SignatureVerificationException;
 use Stripe\WebhookSignature;
@@ -23,7 +22,6 @@ class PaymentWebhooks
     public function __construct(
         private readonly PaymentGateway $gateway,
         private readonly PaymentStateSyncer $syncer,
-        private readonly PaymentsProviderAdmission $ownership,
         private readonly ?PaymentReconciliation $reconciliation = null,
         private readonly ?PaymentWebhookInbox $inbox = null,
     ) {}
@@ -77,7 +75,7 @@ class PaymentWebhooks
             throw PaymentsException::because(PaymentsResponseCode::ProviderPayloadInvalid, 'Wrong Payments account.');
         }
         $processor = $defer ? null : new PaymentWebhookProcessor(
-            $this->gateway, $this->syncer, $this->ownership, $this->reconciliation ?? app(PaymentReconciliation::class),
+            $this->gateway, $this->syncer, $this->reconciliation ?? app(PaymentReconciliation::class),
         );
         ($this->inbox ?? app(PaymentWebhookInbox::class))->receive($event, $defer, $processor);
     }

@@ -11,8 +11,6 @@ use Nvl\Payments\Contracts\PaymentRefundLookup;
 use Nvl\Payments\Enums\PaymentsResponseCode;
 use Nvl\Payments\Exceptions\PaymentsException;
 use Nvl\Payments\Models\PaymentWebhookEvent;
-use Nvl\Payments\Ownership\PaymentProviderCorrelation;
-use Nvl\Payments\Ownership\PaymentsProviderAdmission;
 use Stripe\Event;
 
 /**
@@ -29,7 +27,7 @@ final class PaymentWebhookProcessor
     public const array REFUND_EVENTS = ['charge.refund.updated', 'refund.created', 'refund.updated', 'refund.failed'];
 
     /** Inject the authoritative remote reader and reusable state boundary. */
-    public function __construct(private readonly PaymentGateway $gateway, private readonly PaymentStateSyncer $syncer, private readonly PaymentsProviderAdmission $ownership, private readonly PaymentReconciliation $reconciliation) {}
+    public function __construct(private readonly PaymentGateway $gateway, private readonly PaymentStateSyncer $syncer, private readonly PaymentReconciliation $reconciliation) {}
 
     /** Consume stored receipt identifiers and re-fetch the underlying Stripe object. */
     public function apply(Event $event): string
@@ -47,10 +45,7 @@ final class PaymentWebhookProcessor
             }
             $reference = $refund['paymentIntentId'] ?? $refund['chargeId'];
         }
-        $status = 'ignored';
-        $this->ownership->run($event, function () use ($event, $reference, &$status): void {
-            $status = $this->executeAdmitted($event, $reference);
-        }, $reference);
+        $status = $this->executeAdmitted($event, $reference);
         if ($status === 'ignored') {
             Log::notice('payments.webhook_unmatched', ['event_id' => $event->id, 'event_type' => $event->type, 'object_id' => $event->data->object->id]);
         }
@@ -58,21 +53,20 @@ final class PaymentWebhookProcessor
         return $status;
     }
 
-    /** Apply only inside the independently admitted stored payment owner. */
+    /** Apply the verified Stripe delivery against the correlated stored payment. */
     private function executeAdmitted(Event $event, ?string $refundParent): string
     {
         $record = PaymentWebhookEvent::firstOrCreate(['stripe_event_id' => $event->id], [
             'type' => $event->type, 'status' => 'pending', 'stripe_object_id' => $event->data->object->id,
             'stripe_account_id' => $event['account'], 'stripe_livemode' => $event->livemode,
         ]);
-        $this->ownership->assertReceipt($record, $event);
         if (in_array($record->status, ['processed', 'ignored'], true)) {
             return $record->status;
         }
         $checkoutEvent = in_array($event->type, self::CHECKOUT_EVENTS, true);
         $field = $refundParent !== null
             ? (str_starts_with($refundParent, 'pi_') ? 'stripe_payment_intent_id' : 'stripe_charge_id')
-            : PaymentProviderCorrelation::field($event->type);
+            : $this->correlationField($event->type);
         $attempt = $field === null ? null : PaymentsModelRegistry::attemptQuery()->where($field, $refundParent ?? $record->stripe_object_id)->first();
         if ($attempt !== null && ($refundParent !== null || in_array($event->type, ['charge.refunded', 'checkout.session.expired'], true))) {
             $this->reconciliation->reconcile($attempt);
@@ -122,5 +116,16 @@ final class PaymentWebhookProcessor
         });
 
         return $payment !== null ? 'processed' : 'ignored';
+    }
+
+    /** Select the stored payment identity column for a supported Stripe event type. */
+    private function correlationField(string $type): ?string
+    {
+        return match ($type) {
+            'checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'checkout.session.expired' => 'stripe_checkout_session_id',
+            'payment_intent.succeeded', 'payment_intent.processing', 'payment_intent.payment_failed', 'payment_intent.amount_capturable_updated', 'payment_intent.canceled' => 'stripe_payment_intent_id',
+            'charge.refunded' => 'stripe_charge_id',
+            default => null,
+        };
     }
 }

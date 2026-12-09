@@ -13,7 +13,6 @@ use Nvl\Payments\Enums\PaymentsResponseCode;
 use Nvl\Payments\Exceptions\PaymentsException;
 use Nvl\Payments\Exceptions\ProviderRefused;
 use Nvl\Payments\Jobs\ProcessPaymentWebhook;
-use Nvl\Support\Ownership\Contracts\OwnershipQueueContext;
 use Stripe\Event;
 use Throwable;
 
@@ -69,7 +68,7 @@ final class PaymentWebhookInbox
             return;
         }
         try {
-            $job = (new ProcessPaymentWebhook($id, app(OwnershipQueueContext::class)->captureUnowned()))->onConnection($connection)->onQueue($queue);
+            $job = (new ProcessPaymentWebhook($id))->onConnection($connection)->onQueue($queue);
             app(Dispatcher::class)->dispatch($job);
         } catch (Throwable $failure) {
             Log::warning('payments.webhook_dispatch_failed', ['event_id' => $id, 'exception_type' => $failure::class]);

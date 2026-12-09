@@ -8,7 +8,6 @@ use Nvl\Payments\Models\PaymentRefund;
 /** Complete runtime defaults; publication sections are declared in ../resources/config/sections.json. */
 return [
     'models' => ['attempt' => PaymentAttempt::class, 'refund' => PaymentRefund::class],
-    'ownership' => ['scoped' => true],
     'enabled' => false,
     'allow_live' => false,
     'connection' => null,

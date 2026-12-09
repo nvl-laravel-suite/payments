@@ -21,6 +21,7 @@ use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentOperation;
 use Nvl\Payments\Support\PaymentInstantCast;
 use Nvl\Payments\ValueObjects\OrderPaymentSnapshot;
+use Nvl\Support\Auth\CanonicalActorResolver;
 use Stripe\Exception\AuthenticationException;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Exception\PermissionException;
@@ -57,7 +58,7 @@ class PaymentCheckout
         private readonly PaymentOperationJournal $journal,
         private readonly PaymentStateSyncer $syncer,
         private readonly PaymentReconciliation $reconciler,
-        private readonly PaymentOrderOwnership $scope,
+        private readonly CanonicalActorResolver $actors,
         private readonly ?PaymentLedgerOutbox $outbox = null,
     ) {}
 
@@ -69,7 +70,7 @@ class PaymentCheckout
     public function start(string $orderReference, Authenticatable $actor, string $successUrl, string $cancelUrl): array
     {
         $order = $this->orders->resolve($orderReference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, 'start_checkout', $order);
         if ($order->reference !== $orderReference) {
             throw PaymentsException::because(PaymentsResponseCode::ProviderIdentityMismatch, 'Order provider returned a different order.');
@@ -87,7 +88,7 @@ class PaymentCheckout
 
         for ($iteration = 0; $iteration < 3; $iteration++) {
             $attempt = $connection->transaction(function () use ($order, $actorId, $successUrl, $cancelUrl): PaymentAttempt {
-                $attempt = PaymentsModelRegistry::attemptQuery()->createOrFirst(['reservation_key' => $this->scope->reservationKey($order->reference)], [
+                $attempt = PaymentsModelRegistry::attemptQuery()->createOrFirst(['reservation_key' => hash('sha256', $order->reference)], [
                     'order_reference' => $order->reference, 'order_revision' => $order->revision,
                     'amount_minor' => $order->amountMinor, 'currency' => strtoupper($order->currency),
                     'origin' => 'checkout', 'state' => 'reserved',
@@ -128,7 +129,7 @@ class PaymentCheckout
         $attemptId = $attempt instanceof PaymentAttempt ? $attempt->id : $attempt;
         $attempt = PaymentsModelRegistry::findAttemptOrFail($attemptId);
         $order = $this->orders->resolve($attempt->order_reference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, 'recover_checkout', $order);
         if ($order->reference !== $attempt->order_reference) {
             throw PaymentsException::because(PaymentsResponseCode::ProviderIdentityMismatch, 'Invalid Checkout recovery order identity.');
@@ -146,7 +147,7 @@ class PaymentCheckout
     public function attach(string $orderReference, string $stripeReference, string $operationId, Authenticatable $actor): PaymentAttempt
     {
         $order = $this->orders->resolve($orderReference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, 'attach_existing', $order);
         if (! config()->boolean('nvl-payments.enabled')) {
             throw PaymentsException::because(PaymentsResponseCode::FeatureDisabled, 'Payments is disabled.');
@@ -211,7 +212,7 @@ class PaymentCheckout
                     throw PaymentsException::because(PaymentsResponseCode::CheckoutConflict, 'Another checkout reserves the order; attach the payment after it is closed.');
                 }
                 // Holding the order reservation until commit makes a concurrent checkout wait and then see this payment.
-                $attempt->reservation_key = $this->scope->reservationKey($order->reference);
+                $attempt->reservation_key = hash('sha256', $order->reference);
                 $attempt->save();
                 $current->update(['payment_attempt_id' => $attempt->id]);
                 $this->syncer->sync($payment);

@@ -10,11 +10,13 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentRefund;
-use Nvl\Support\Models\ConfiguredModelRegistration;
+use Nvl\Support\Models\ConfiguredModelResolver;
 use Nvl\Support\OwnerRegistry;
-use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
+use ReflectionClass;
+use ReflectionMethod;
 
 /**
  * Freezes the configured financial roots while retaining native schema and source identity.
@@ -23,38 +25,27 @@ use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
  */
 class PaymentsModelRegistry
 {
-    /** @var ConfiguredModelRegistration<PaymentAttempt> */
-    private readonly ConfiguredModelRegistration $attempt;
+    /** @var class-string<PaymentAttempt>|null */
+    private ?string $attemptClass = null;
 
-    /** @var ConfiguredModelRegistration<PaymentRefund> */
-    private readonly ConfiguredModelRegistration $refund;
+    /** @var class-string<PaymentRefund>|null */
+    private ?string $refundClass = null;
+
+    private bool $attemptValidated = false;
+
+    private bool $refundValidated = false;
 
     /** Retain deployment configuration and the canonical native identity registry. */
-    public function __construct(Repository $configuration, OwnerRegistry $identities)
-    {
-        $this->attempt = new ConfiguredModelRegistration(
-            $configuration, $identities, 'nvl-payments.models.attempt', PaymentAttempt::class, 'payments.attempts',
-            static function (string $class): void {
-                if ($class::ownershipDefinition()->strategy !== 'unscoped') {
-                    throw new OwnershipConfigurationInvalid('Financial model declarations retain the package resource ownership strategy.');
-                }
-            },
-        );
-        $this->refund = new ConfiguredModelRegistration(
-            $configuration, $identities, 'nvl-payments.models.refund', PaymentRefund::class, 'payments.refunds',
-            static function (string $class): void {
-                if ($class::ownershipDefinition()->strategy !== 'unscoped') {
-                    throw new OwnershipConfigurationInvalid('Financial model declarations retain the package resource ownership strategy.');
-                }
-            },
-        );
-    }
+    public function __construct(
+        private readonly Repository $configuration,
+        private readonly OwnerRegistry $identities,
+    ) {}
 
     /** Freeze both root classes before compiling native resource and provider identities. @internal */
     public function prepare(): void
     {
-        $this->attempt->prepare();
-        $this->refund->prepare();
+        $this->prepareAttempt();
+        $this->prepareRefund();
     }
 
     /** Resolve and validate the deployment's effective attempt model.
@@ -62,8 +53,11 @@ class PaymentsModelRegistry
      */
     public function attemptModel(): string
     {
-        $class = $this->attempt->modelClass();
-        $this->assertStorage(new $class, new PaymentAttempt);
+        $class = $this->prepareAttempt();
+        if (! $this->attemptValidated) {
+            $this->assertCapabilities(new $class, new PaymentAttempt);
+            $this->attemptValidated = true;
+        }
 
         return $class;
     }
@@ -117,8 +111,11 @@ class PaymentsModelRegistry
      */
     public function refundModel(): string
     {
-        $class = $this->refund->modelClass();
-        $this->assertStorage(new $class, new PaymentRefund);
+        $class = $this->prepareRefund();
+        if (! $this->refundValidated) {
+            $this->assertCapabilities(new $class, new PaymentRefund);
+            $this->refundValidated = true;
+        }
 
         return $class;
     }
@@ -155,12 +152,67 @@ class PaymentsModelRegistry
         return self::newRefund()->newQuery();
     }
 
-    /** Reject split financial storage before technical children or effects can escape its transaction. */
-    private function assertStorage(Model $configured, Model $base): void
+    /** @return class-string<PaymentAttempt> */
+    private function prepareAttempt(): string
     {
+        if ($this->attemptClass !== null) {
+            return $this->attemptClass;
+        }
+
+        return $this->attemptClass = $this->resolveRoot('nvl-payments.models.attempt', PaymentAttempt::class, 'payments.attempts');
+    }
+
+    /** @return class-string<PaymentRefund> */
+    private function prepareRefund(): string
+    {
+        if ($this->refundClass !== null) {
+            return $this->refundClass;
+        }
+
+        return $this->refundClass = $this->resolveRoot('nvl-payments.models.refund', PaymentRefund::class, 'payments.refunds');
+    }
+
+    /**
+     * Resolve and register one configured concrete subclass.
+     *
+     * @template TModel of Model
+     *
+     * @param  class-string<TModel>  $base
+     * @return class-string<TModel>
+     */
+    private function resolveRoot(string $path, string $base, string $alias): string
+    {
+        $configured = $this->configuration->get($path, $base);
+        if (! is_string($configured) || ! is_a($configured, Model::class, true) || ! is_a($configured, $base, true)
+            || ! (new ReflectionClass($configured))->isInstantiable()) {
+            throw new InvalidArgumentException('Configured models must be concrete subclasses of their advertised base.');
+        }
+
+        $class = (new ConfiguredModelResolver)->resolve($configured, $base);
+        $this->identities->registerReplacement($alias, $base, $class);
+
+        return $class;
+    }
+
+    /** Validate required casts, canonical query hooks, UUID identity, and storage source. */
+    private function assertCapabilities(Model $configured, Model $base): void
+    {
+        foreach ($base->getCasts() as $attribute => $cast) {
+            if (($configured->getCasts()[$attribute] ?? null) !== $cast) {
+                throw new InvalidArgumentException('Configured models must retain required package casts.');
+            }
+        }
+        foreach (['save', 'delete', 'newQueryForRestoration', 'newQuery', 'newModelQuery', 'registerGlobalScopes', 'newEloquentBuilder', 'newInstance', 'newFromBuilder', 'getConnection'] as $method) {
+            if ((new ReflectionMethod($configured, $method))->getDeclaringClass()->getName() !== (new ReflectionMethod($base, $method))->getDeclaringClass()->getName()) {
+                throw new InvalidArgumentException('Configured models must retain canonical query and persistence hooks.');
+            }
+        }
+        if ($configured->getKeyName() !== $base->getKeyName() || $configured->getKeyType() !== 'string' || $configured->getIncrementing()) {
+            throw new InvalidArgumentException('Configured models must retain native UUID identity.');
+        }
         if ($configured->getConnection() !== $base->getConnection() || $configured->getTable() !== $base->getTable()
             || $configured->getForeignKey() !== $base->getForeignKey()) {
-            throw new OwnershipConfigurationInvalid('Configured financial roots must retain their package table, actual connection and native foreign key.');
+            throw new InvalidArgumentException('Configured financial roots must retain their package table, actual connection and native foreign key.');
         }
     }
 }

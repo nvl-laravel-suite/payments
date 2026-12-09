@@ -10,7 +10,6 @@ use Nvl\Payments\Enums\PaymentsResponseCode;
 use Nvl\Payments\Events\PaymentStateChanged;
 use Nvl\Payments\Exceptions\PaymentsException;
 use Nvl\Payments\Models\PaymentAttempt;
-use Nvl\Payments\Ownership\PaymentsIntegrityGuard;
 use Nvl\Support\Events\DomainEventDispatcher;
 
 /**
@@ -24,7 +23,7 @@ use Nvl\Support\Events\DomainEventDispatcher;
 final class PaymentStateSyncer
 {
     /** Retain the source-aware domain event dispatcher. */
-    public function __construct(private DomainEventDispatcher $domainEvents, private PaymentsIntegrityGuard $integrity, private PaymentLedgerOutbox $outbox) {}
+    public function __construct(private DomainEventDispatcher $domainEvents, private PaymentLedgerOutbox $outbox) {}
 
     /**
      * Synchronize only a previously correlated payment and notify after its connection commits.
@@ -33,7 +32,6 @@ final class PaymentStateSyncer
      */
     public function sync(array $payment): void
     {
-        $this->integrity->assertReady();
         $this->apply($payment, false);
     }
 
@@ -46,7 +44,6 @@ final class PaymentStateSyncer
      */
     public function reconcile(array $payment, array $refunds): void
     {
-        $this->integrity->assertReady();
         $succeeded = 0;
         $active = 0;
         foreach ($refunds as $refund) {

@@ -17,7 +17,7 @@ use Nvl\Payments\Exceptions\PaymentsException;
 use Nvl\Payments\Models\PaymentAttempt;
 use Nvl\Payments\Models\PaymentOperation;
 use Nvl\Payments\Models\PaymentRefund;
-use Nvl\Payments\Ownership\PaymentsIntegrityGuard;
+use Nvl\Support\Auth\CanonicalActorResolver;
 use Nvl\Support\Events\DomainEventDispatcher;
 
 /**
@@ -38,7 +38,7 @@ class PaymentReconciliation
     private const array UNPAID_INTENT_STATUSES = ['requires_payment_method', 'requires_confirmation', 'requires_action'];
 
     /** Inject Stripe reads, validation, durable state, and projection boundaries. */
-    public function __construct(private readonly PaymentGateway $gateway, private readonly PaymentStateSyncer $syncer, private readonly PaymentOperationJournal $journal, private readonly RefundBalance $balance, private readonly PaymentsIntegrityGuard $integrity, private readonly PaymentRefundWriter $refundWriter, private readonly PaymentOrderProvider $orders, private readonly PaymentManagementAccess $access, private readonly PaymentOrderOwnership $scope, private readonly ?DomainEventDispatcher $domainEvents = null, private readonly ?PaymentLedgerOutbox $outbox = null) {}
+    public function __construct(private readonly PaymentGateway $gateway, private readonly PaymentStateSyncer $syncer, private readonly PaymentOperationJournal $journal, private readonly RefundBalance $balance, private readonly PaymentRefundWriter $refundWriter, private readonly PaymentOrderProvider $orders, private readonly PaymentManagementAccess $access, private readonly CanonicalActorResolver $actors, private readonly ?DomainEventDispatcher $domainEvents = null, private readonly ?PaymentLedgerOutbox $outbox = null) {}
 
     /** Accept a confirmed payment exception once with an immutable actor and operation UUID. */
     public function resolveException(PaymentAttempt|string $attempt, string $operationId, Authenticatable $actor): PaymentAttempt
@@ -46,7 +46,7 @@ class PaymentReconciliation
         $attemptId = $attempt instanceof PaymentAttempt ? $attempt->id : $attempt;
         $attempt = PaymentsModelRegistry::findAttemptOrFail($attemptId);
         $order = $this->orders->resolve($attempt->order_reference);
-        $actor = $this->scope->resolveActor($order, $actor);
+        $actor = $this->actors->resolve($actor);
         $this->access->assertCanManage($actor, 'resolve_payment_exception', $order);
         $connection = $attempt->getConnection();
         if (! config()->boolean('nvl-payments.enabled')) {
@@ -105,7 +105,6 @@ class PaymentReconciliation
     /** Read Stripe outside transactions and atomically apply only unchanged local observations. */
     public function reconcile(PaymentAttempt|string $attempt, ?string $recoverySessionId = null): PaymentAttempt
     {
-        $this->integrity->assertReady();
         $attemptId = $attempt instanceof PaymentAttempt ? $attempt->id : $attempt;
         $attempt = PaymentsModelRegistry::findAttemptOrFail($attemptId);
         $connection = $attempt->getConnection();

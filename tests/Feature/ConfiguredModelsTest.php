@@ -21,8 +21,6 @@ use Nvl\Payments\Testing\FakePaymentGateway;
 use Nvl\Payments\Tests\PaymentsSchemaTestCase;
 use Nvl\Payments\ValueObjects\OrderPaymentSnapshot;
 use Nvl\Support\OwnerRegistry;
-use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 
 class ConfiguredPaymentAttemptFixture extends PaymentAttempt {}
 class IncompatibleAttemptCasts extends PaymentAttempt
@@ -125,8 +123,6 @@ it('uses configured refunds in native service reads relations restoration and ro
     expect($attempt)->toBeInstanceOf(ConfiguredPaymentAttemptFixture::class)
         ->and($refund)->toBeInstanceOf(ConfiguredPaymentRefundFixture::class)
         ->and($refund->paymentAttempt)->toBeInstanceOf(ConfiguredPaymentAttemptFixture::class)
-        ->and(app(OwnershipResourceRegistry::class)->get('payments.attempts')->model)->toBe(ConfiguredPaymentAttemptFixture::class)
-        ->and(app(OwnershipResourceRegistry::class)->get('payments.refunds')->model)->toBe(ConfiguredPaymentRefundFixture::class)
         ->and($refund->newQueryForRestoration($refund->id)->sole())->toBeInstanceOf(ConfiguredPaymentRefundFixture::class)
         ->and(app(PaymentReadService::class)->forOrder('order-configured', $actor)['refunds'][0]['refundId'])->toBe($refund->id)
         ->and($gateway->calls('refund'))->toHaveCount(1);
@@ -146,7 +142,7 @@ it('rejects incompatible Payments extensions before native persistence', functio
         $configuration = new Repository(['nvl-payments' => ['models' => [$root => $class]]]);
         $registry = new PaymentsModelRegistry($configuration, new OwnerRegistry($configuration));
         expect(fn () => $root === 'attempt' ? $registry->attemptModel() : $registry->refundModel())
-            ->toThrow(OwnershipConfigurationInvalid::class, $message);
+            ->toThrow(InvalidArgumentException::class, $message);
     } finally {
         Relation::morphMap($map, false);
     }

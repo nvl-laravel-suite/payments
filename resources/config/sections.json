@@ -8,8 +8,7 @@
                 "enabled",
                 "migrations.enabled",
                 "models.attempt",
-                "models.refund",
-                "ownership.scoped"
+                "models.refund"
             ],
             "advanced": [
                 "allowed_currencies",

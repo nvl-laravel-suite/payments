@@ -19,9 +19,6 @@ use Nvl\Payments\Services\PaymentsModelRegistry;
  */
 final class PaymentRefundFactory extends Factory
 {
-    /** @use PersistsPaymentOwnership<PaymentRefund> */
-    use PersistsPaymentOwnership;
-
     protected $model = PaymentRefund::class;
 
     /** @return class-string<PaymentRefund> */

@@ -87,15 +87,6 @@
             "properties": [],
             "constants": []
         },
-        "Nvl\\Payments\\Contracts\\PaymentOwnerWorklist": {
-            "kind": "interface",
-            "file": "src/Contracts/PaymentOwnerWorklist.php",
-            "methods": [
-                "owners"
-            ],
-            "properties": [],
-            "constants": []
-        },
         "Nvl\\Payments\\Contracts\\PaymentRefundLookup": {
             "kind": "interface",
             "file": "src/Contracts/PaymentRefundLookup.php",
@@ -454,16 +445,9 @@
             "kind": "class",
             "file": "src/Models/PaymentAttempt.php",
             "methods": [
-                "delete",
-                "fresh",
                 "getConnectionName",
                 "getForeignKey",
-                "getTable",
-                "newQueryForRestoration",
-                "ownershipDefinition",
-                "refresh",
-                "refreshForUpdate",
-                "save"
+                "getTable"
             ],
             "properties": [
                 "amount_minor",
@@ -487,8 +471,6 @@
                 "order_reference",
                 "order_revision",
                 "origin",
-                "owner_reference",
-                "owner_scope_key",
                 "refunded_amount_minor",
                 "reservation_key",
                 "state",
@@ -507,15 +489,8 @@
             "kind": "class",
             "file": "src/Models/PaymentOperation.php",
             "methods": [
-                "delete",
-                "fresh",
                 "getConnectionName",
-                "getTable",
-                "newQueryForRestoration",
-                "ownershipDefinition",
-                "refresh",
-                "refreshForUpdate",
-                "save"
+                "getTable"
             ],
             "properties": [
                 "actor_reference",
@@ -524,8 +499,6 @@
                 "idempotency_key",
                 "input_fingerprint",
                 "order_reference",
-                "owner_reference",
-                "owner_scope_key",
                 "payment_attempt_id",
                 "resolved_at",
                 "status",
@@ -542,17 +515,10 @@
             "kind": "class",
             "file": "src/Models/PaymentRefund.php",
             "methods": [
-                "delete",
-                "fresh",
                 "getConnectionName",
                 "getForeignKey",
                 "getTable",
-                "newQueryForRestoration",
-                "ownershipDefinition",
-                "paymentAttempt",
-                "refresh",
-                "refreshForUpdate",
-                "save"
+                "paymentAttempt"
             ],
             "properties": [
                 "amount_minor",
@@ -562,8 +528,6 @@
                 "internal_note",
                 "last_synced_at",
                 "ledger_transition",
-                "owner_reference",
-                "owner_scope_key",
                 "payment_attempt_id",
                 "payment_operation_id",
                 "reason",
@@ -580,22 +544,13 @@
             "kind": "class",
             "file": "src/Models/PaymentWebhookEvent.php",
             "methods": [
-                "delete",
-                "fresh",
                 "getConnectionName",
-                "getTable",
-                "newQueryForRestoration",
-                "ownershipDefinition",
-                "refresh",
-                "refreshForUpdate",
-                "save"
+                "getTable"
             ],
             "properties": [
                 "created_at",
                 "id",
                 "outcome",
-                "owner_reference",
-                "owner_scope_key",
                 "processed_at",
                 "status",
                 "stripe_account_id",
@@ -769,7 +724,6 @@
                 "currency",
                 "email",
                 "label",
-                "owner",
                 "payable",
                 "reference",
                 "revision"
