@@ -5,6 +5,14 @@ All notable changes to `nvl/payments` are documented here.
 
 ## [Unreleased]
 
+## [8.0.1] - 2026-12-10
+
+<!-- NVL GENERATED CHANGES START -->
+### Changed
+
+- harden all 26 packages, sync v8 docs and Boost skills for production
+<!-- NVL GENERATED CHANGES END -->
+
 ## [8.0.0] - 2026-12-09
 
 ### Breaking Changes
