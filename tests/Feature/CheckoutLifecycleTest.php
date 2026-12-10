@@ -426,3 +426,16 @@ it('rejects concurrent identity changes before releasing a failed Checkout', fun
     expect(fn () => startTestCheckout())->toThrow(DomainException::class);
     expect($attempt->refresh()->reservation_key)->not->toBeNull();
 });
+
+it('matches configured checkout return hosts case-insensitively', function (): void {
+    config(['nvl-payments.checkout.return_hosts' => ['Shop.Test']]);
+    $this->gateway->shouldReceive('createCheckout')->once()->andReturn([
+        'sessionId' => 'cs_mixed_host',
+        'url' => 'https://checkout.stripe.com/mixed-host',
+        'expiresAt' => CarbonImmutable::now()->addHour(),
+    ]);
+
+    $checkout = startTestCheckout();
+
+    expect($checkout['sessionId'])->toBe('cs_mixed_host');
+});

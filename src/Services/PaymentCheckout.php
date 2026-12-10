@@ -289,9 +289,16 @@ class PaymentCheckout
         if ($order->amountMinor < $minimum) {
             throw PaymentsException::because(PaymentsResponseCode::PaymentStateInvalid, 'Order is below the configured payment minimum.');
         }
+        $allowedHosts = array_values(array_filter(
+            array_map(
+                static fn (mixed $host): ?string => is_string($host) && $host !== '' ? strtolower($host) : null,
+                config()->array('nvl-payments.checkout.return_hosts'),
+            ),
+            static fn (?string $host): bool => $host !== null,
+        ));
         foreach ([$successUrl, $cancelUrl] as $url) {
             $parts = parse_url($url);
-            if ($parts === false || filter_var($url, FILTER_VALIDATE_URL) === false || ($parts['scheme'] ?? null) !== 'https' || ! in_array(strtolower($parts['host'] ?? ''), config()->array('nvl-payments.checkout.return_hosts'), true) || isset($parts['user']) || isset($parts['pass']) || (isset($parts['port']) && $parts['port'] !== 443)) {
+            if ($parts === false || filter_var($url, FILTER_VALIDATE_URL) === false || ($parts['scheme'] ?? null) !== 'https' || ! in_array(strtolower($parts['host'] ?? ''), $allowedHosts, true) || isset($parts['user']) || isset($parts['pass']) || (isset($parts['port']) && $parts['port'] !== 443)) {
                 throw new InvalidArgumentException('Checkout return URLs must use an allowed HTTPS host.');
             }
         }

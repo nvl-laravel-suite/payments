@@ -74,9 +74,9 @@ Native mutations persist operation identity before provider calls. Unknown/uncer
 
 ## Queries, extensions and operation support
 
-`PaymentReadService::forOrder` authorizes before reading, returns conservative reserved/refundable balances, and omits internal notes and operation credentials. It uses two payment-data queries; independent Core metadata/admission probes are outside that count. Project returned facts for host responses instead of serializing raw records.
+`PaymentReadService::forOrder` authorizes before reading, returns conservative reserved/refundable balances, and omits internal notes and operation credentials. It uses two payment-data queries. Project returned facts for host responses instead of serializing raw records.
 
-Configure `models.attempt` / `models.refund` before boot with subclasses of `PaymentAttempt` / `PaymentRefund`. Preserve UUIDs, casts, query/persistence hooks, financial ownership and native foreign keys. Operations, receipt and lock rows stay package-owned. The complete graph uses package-configured tables and actual connection; subclass-only storage changes reject. Model replacement is separate from reviewed schema/data adoption.
+Configure `models.attempt` / `models.refund` before boot with subclasses of `PaymentAttempt` / `PaymentRefund`. Preserve UUIDs, casts, query/persistence hooks and native foreign keys. Operations, receipt and lock rows stay package-owned. The complete graph uses package-configured tables and actual connection; subclass-only storage changes reject. Model replacement is separate from reviewed schema/data adoption.
 
 `Nvl\Payments\Testing\FakePaymentGateway::fake($container)` installs a fresh instance before resolving services. Use `willReturn` / `willThrow` with complete native fact arrays. Scripts are FIFO per instance, exhausted scripts fail, closures remain inert, and calls retain named arguments. Scripted Stripe SDK exceptions surface as `ProviderUnavailable` / `ProviderRefused`, as the Stripe adapter reports them. Gateway substitution does not prove authorization, SQL rollback or durable recovery.
 

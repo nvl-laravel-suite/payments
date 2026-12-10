@@ -24,7 +24,7 @@ Host order reference, payment attempt/state and canonical Stripe references only
 
 PaymentStateSyncer emits only changed financial state/facts; `PaymentReconciliation::resolveException()` publishes the successful explicit resolution. Matching webhook/reconcile observations retain native state guards.
 
-Actor/owner identifiers do not grant access. Listeners must preserve the captured ownership and apply their own authorization when reading storage. Readonly payload fields and native value objects are schema facts; public constructors with mixed arrays do not create a new recursive sanitization boundary. Package producer shapes are documented below; hosts must not attach models, mutable service objects or private arbitrary data.
+Actor/owner identifiers do not grant access. Listeners must apply their own host authorization when reading storage. Readonly payload fields and native value objects are schema facts; public constructors with mixed arrays do not create a new recursive sanitization boundary. Package producer shapes are documented below; hosts must not attach models, mutable service objects or private arbitrary data.
 
 ## Canonical events
 

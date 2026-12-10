@@ -56,10 +56,9 @@ A browser checkout return is not payment evidence.
 ## Actor, owner and model extension
 
 Pass explicit actors; Eloquent policy inputs are reloaded from canonical storage.
-An owner reference does not grant management permission.
-Optional native Ownership requires registered resources, adoption and current admission.
+Enforce host order ownership and permissions inside `PaymentManagementAccess` and `ExistingPaymentOwnership` (or use Core's `SoftOwnership` helper where applicable).
 Configure `models.attempt` and `models.refund` before boot using concrete package subclasses.
-Retain native UUIDs, casts, persistence/query hooks, foreign keys and financial ownership.
+Retain native UUIDs, casts, persistence/query hooks and foreign keys.
 Operations, receipts and locks remain fixed native records.
 Configure the whole graph's connection/tables; subclass-only storage splits are rejected.
 

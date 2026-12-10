@@ -57,6 +57,11 @@ class PaymentRefund extends Model
         'amount_minor', 'currency', 'reason', 'stripe_reason', 'ledger_transition', 'internal_note', 'status', 'last_synced_at',
     ];
 
+    /** @var list<string> */
+    protected $hidden = [
+        'internal_note',
+    ];
+
     /** @return array<string, string> */
     protected function casts(): array
     {

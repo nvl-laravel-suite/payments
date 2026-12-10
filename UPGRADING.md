@@ -1,6 +1,13 @@
 # Upgrading NVL Payments
 
-## Unreleased · Payments connection fallback, Checkout retries and attachment guards
+## 8.0.0
+
+Targets PHP 8.4, Laravel 13, and `nvl/core:^8.0`. Upgrade the selected NVL package closure together to `^8.0`.
+
+- `nvl/ownership` integration has been removed; enforce host order ownership and authorization inside `PaymentManagementAccess` and `ExistingPaymentOwnership` (and use Core's optional `SoftOwnership` helper where record-level ownership checks apply).
+- `PaymentRefund` hides `internal_note` from default array/JSON serialization while keeping direct attribute access.
+
+## Historical notes · Payments connection fallback, Checkout retries and attachment guards
 
 The base migration (`2026_09_28_000001_nvl_payments_create_payments_tables`) now uses `nvl-payments.connection`, falling back to `nvl-core.connection`, like the later Payments migrations and models. Hosts that set `nvl-payments.connection`, or neither option, need no action. A host that set only `nvl-core.connection` and already ran the base migration holds `nvl_payments_attempts`, `nvl_payments_operations`, `nvl_payments_refunds` and `nvl_payments_webhook_events` on the default connection, while the models and later migrations use the Core connection. Before running `php artisan migrate`, check where each `nvl_payments_*` table exists, keep them all on one connection (move the four base tables during a write freeze if needed) and set `nvl-payments.connection` to that connection explicitly. Hosts that published the base migration should change their copy's `getConnection()` to return `Nvl\Support\Config\PackageStorage::connection('payments')`.
 

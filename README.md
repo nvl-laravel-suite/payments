@@ -68,9 +68,9 @@ $attempt = $reconciliation->resolveException($attempt, $operationId, $actor);
 
 Attempt parameters accept a `PaymentAttempt` or its ID; a malformed ID is reported as not found (`ModelNotFoundException`) on every database driver. Refund amounts are exact positive integer minor units. The nullable internal note is an explicit required argument: retain `null` or an unchanged UTF-8 string without NUL, at most 65,535 bytes. Empty strings remain distinct from null. Invalid notes reject before provider access or financial reservation. Notes use the native private TEXT field; the package does not encrypt or redact them. Keep stable UUIDs and identical inputs for retries; changed input under the same UUID is rejected.
 
-Gateway hosted checkout, payment, checkout state and refund facts are native arrays with complete shapes documented on `PaymentGateway`. `OrderPaymentSnapshot` remains a validated immutable domain value object. Its JSON fingerprint contains the original order fact keys, independent of ownership admission metadata.
+Gateway hosted checkout, payment, checkout state and refund facts are native arrays with complete shapes documented on `PaymentGateway`. `OrderPaymentSnapshot` remains a validated immutable domain value object. Its JSON fingerprint contains the original order fact keys.
 
-`PaymentReadService::forOrder()` authorizes before reading. Its array contains `orderReference`, ordered `payments` and `refunds`; payment facts include conservative reserved/refundable balances. Internal notes and operation credentials are omitted. It performs two payment-data queries; Core ownership metadata checks are separate.
+`PaymentReadService::forOrder()` authorizes before reading. Its array contains `orderReference`, ordered `payments` and `refunds`; payment facts include conservative reserved/refundable balances. Internal notes and operation credentials are omitted. `PaymentRefund` also hides `internal_note` from default array/JSON serialization while keeping direct attribute access. It performs two payment-data queries.
 
 ## Consumer webhook endpoint
 
@@ -86,7 +86,7 @@ Route::post('/payments/stripe/webhook', function (Request $request, PaymentWebho
 
 The service verifies the signing secret, freshness, envelope, account and mode before processing. It stores the receipt and uses the configured worker to read current Stripe objects. A host route can call `enqueue()` for asynchronous processing. Doctor checks package readiness without requiring a specific consumer route name. Process webhooks outside an ambient Payments transaction so provider reads precede local locking. A browser checkout return is not payment evidence.
 
-## Recovery and ownership
+## Recovery and authorization
 
 Remote calls are bracketed by local transactions and persisted operation IDs. Checkout, authorization and refund operations must start outside an existing transaction. Preserve unknown operations and reserved funds through provider timeouts; reconcile them using exact stored provider metadata before initiating another mutation. A Checkout request Stripe refuses outright (invalid request, rejected or restricted credential) created no Session: the attempt is recorded as `failed`, its reservation is released and the next `start` creates a new Session. Timeouts, rate limits, server errors and idempotency conflicts stay reserved. While the checkout window is open, the next `start` with the same order snapshot and return URLs repeats the original Session request with its stored idempotency key, so Stripe returns the Session if the first request created one; only a parameter refusal of that repeat releases the reservation. After the window, `recover` a Session found in Stripe.
 
@@ -94,9 +94,9 @@ Remote calls are bracketed by local transactions and persisted operation IDs. Ch
 
 Manual card capture is final, including partial capture. Stripe reports a released hold (a canceled or expired authorization, or the uncaptured remainder of a partial capture) on the charge as refunded; gateway payment facts exclude it, so `refundedAmountMinor` counts captured money only. Pending/unknown refunds reserve balance. Reconciliation correlates lost refund responses by operation metadata and complete payment identity, never by equal amounts. `payment_exception` keeps financial facts visible until separately authorized acceptance, preserving the original order revision. Domain notifications follow the source connection's outer commit and disappear on rollback.
 
-Unowned hosts use ordinary unscoped declarations. Install native Ownership separately for isolated configured models and reviewed adoption. The trusted order owner and actor must match current admitted ownership. Disabling Ownership does not undo adopted storage protection. The retired Tenancy bridge is unavailable.
+Enforce host-specific order ownership and authorization inside `PaymentManagementAccess` and `ExistingPaymentOwnership` (and use Core's optional `SoftOwnership` helper where record-level ownership checks apply).
 
-Run `nvl:payments:doctor --strict`, schedule `nvl:payments:reconcile`, and exercise actual Stripe test-mode checkout, capture, refund, replay and recovery before live use. The sweep skips attempts Stripe can no longer change (canceled, expired, and failed without a Stripe identity) unless one of their journal operations is unresolved; `--payment` reconciles any attempt. With native Ownership, an owner refused system admission (for example a suspended owner) is reported and counted as failed; the sweep continues with the remaining owners and exits non-zero.
+Run `nvl:payments:doctor --strict`, schedule `nvl:payments:reconcile`, and exercise actual Stripe test-mode checkout, capture, refund, replay and recovery before live use. The sweep skips attempts Stripe can no longer change (canceled, expired, and failed without a Stripe identity) unless one of their journal operations is unresolved; `--payment` reconciles any attempt.
 
 Doctor checks the configured writer's required amount columns, positive payment/refund amounts, captured/refunded counter bounds, and live local refund reservations against the original payment total. Failed and canceled refunds release that reservation. These read-only checks return booleans, including on unavailable or incomplete sources; they neither enforce database constraints nor prove agreement with current Stripe state. Investigate failures through authorized private host tooling and reconciliation before allowing further financial effects.
 
@@ -106,12 +106,12 @@ Payments migration rollbacks refuse unless `nvl-payments.migrations.allow_destru
 
 `Nvl\Payments\Testing\FakePaymentGateway::fake($container)` installs a fresh gateway before constructing services. Script each method with `willReturn` or `willThrow`; return documented fact arrays and lists of refund fact arrays, and use `null` for checkout expiration. Scripts are per-instance FIFO; closures remain inert, exhausted scripts fail and calls retain exact named arguments. A scripted Stripe SDK exception surfaces as `ProviderUnavailable` or `ProviderRefused`, exactly as the Stripe adapter reports it; other scripted exceptions are thrown unchanged.
 
-Gateway fakes avoid provider requests; actual service calls still exercise payment persistence, ownership and journals. Consumer Actions and HTTP fixtures belong in the host. The optional Stripe receiver supplies an HTTP endpoint for signed webhook intake. Hosts own checkout and management endpoints.
+Gateway fakes avoid provider requests; actual service calls still exercise payment persistence and journals. Consumer Actions and HTTP fixtures belong in the host. The optional Stripe receiver supplies an HTTP endpoint for signed webhook intake. Hosts own checkout and management endpoints.
 
 ## Configured root models
 
-Set `nvl-payments.models.attempt` and `nvl-payments.models.refund` before Laravel boots to concrete subclasses of `PaymentAttempt` and `PaymentRefund`. Native services, factories, refund parent relations, restoration and Ownership declarations resolve the frozen configured classes. Operation journals, webhook receipts and lock records retain their package classes.
+Set `nvl-payments.models.attempt` and `nvl-payments.models.refund` before Laravel boots to concrete subclasses of `PaymentAttempt` and `PaymentRefund`. Native services, factories, refund parent relations and restoration resolve the frozen configured classes. Operation journals, webhook receipts and lock records retain their package classes.
 
-Extensions retain native UUID keys, required casts, query and persistence hooks, foreign keys, and the package's financial ownership strategy. Root and technical records must use the same actual package connection and their configured native tables; selecting a separate connection or table only on a subclass is rejected before effects. Configure package-level `connection` and `tables` options instead. Model replacement does not adopt existing storage or alter the native schema contract.
+Extensions retain native UUID keys, required casts, query and persistence hooks and foreign keys. Root and technical records must use the same actual package connection and their configured native tables; selecting a separate connection or table only on a subclass is rejected before effects. Configure package-level `connection` and `tables` options instead. Model replacement does not adopt existing storage or alter the native schema contract.
 
 Shared [service contracts, model extensions and composition](https://github.com/nvl-laravel-suite/laravel-suite/blob/main/docs/consumer-api.md) apply alongside the package-specific rules above.

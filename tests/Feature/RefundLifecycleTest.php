@@ -386,3 +386,15 @@ it('delivers the parent before a charge refund and retains host reason and refun
     expect($projector->facts[4])->toBeInstanceOf(RefundFailed::class)->reason->toBe('return.damaged');
     expect(array_unique(array_map(fn ($fact) => $fact->id(), $projector->facts)))->toHaveCount(5);
 });
+
+it('hides internal_note from default refund array and JSON serialization while keeping direct attribute access', function (): void {
+    $this->gateway->shouldReceive('payment')->once()->andReturn(refundPaymentState());
+    $this->gateway->shouldReceive('refunds')->once()->andReturn([]);
+    $this->gateway->shouldReceive('refund')->once()->andReturn(remoteRefund());
+
+    $refund = app(PaymentRefunds::class)->refund($this->attempt, 700, 'requested_by_customer', 'Private support note', $this->uuid, new GenericUser(['id' => 'admin']));
+
+    expect($refund->internal_note)->toBe('Private support note')
+        ->and($refund->toArray())->not->toHaveKey('internal_note')
+        ->and($refund->toJson())->not->toContain('Private support note');
+});
