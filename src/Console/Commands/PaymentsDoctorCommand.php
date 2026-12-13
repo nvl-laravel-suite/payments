@@ -14,7 +14,7 @@ use Nvl\Payments\Services\PaymentsDoctor;
  */
 final class PaymentsDoctorCommand extends Command
 {
-    protected $signature = 'nvl:payments:doctor {--strict} {--stripe} {--format=text}';
+    protected $signature = 'nvl:payments:doctor {--strict} {--stripe} {--format=text} {--json : Shorthand for --format=json}';
 
     protected $description = 'Check local Payments configuration, schema, and webhook readiness';
 
@@ -22,7 +22,7 @@ final class PaymentsDoctorCommand extends Command
     public function handle(PaymentsDoctor $doctor): int
     {
 
-        $format = $this->option('format');
+        $format = (bool) $this->option('json') ? 'json' : $this->option('format');
         if (! in_array($format, ['text', 'json'], true)) {
             $this->error('Format must be text or json.');
 

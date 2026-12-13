@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nvl\Payments\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -75,8 +76,10 @@ class PaymentOperation extends Model
      * Return the package's runtime fixture factory.
      *
      * @internal
+     *
+     * @return PaymentOperationFactory
      */
-    protected static function newFactory(): PaymentOperationFactory
+    protected static function newFactory(): Factory
     {
         return PaymentOperationFactory::new();
     }
